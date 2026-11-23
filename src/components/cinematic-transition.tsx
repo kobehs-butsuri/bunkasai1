@@ -3,6 +3,8 @@
 import { useEffect, useRef, type RefObject } from "react"
 import gsap from "gsap"
 import { introState } from "./intro-state"
+import { runIconDraw } from "./draw-icon"
+import { badgeIcons, badgeIconDuration } from "./badge-icons"
 
 interface CinematicTransitionProps {
   slidesRef: RefObject<Array<HTMLElement | null>>
@@ -696,6 +698,7 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
         <line data-rule stroke="#fff" stroke-opacity="0.7" stroke-width="1"/>
         <text data-en x="0" text-anchor="middle" font-weight="600" fill="#fff"></text>
         <text data-jp x="0" text-anchor="middle" fill="#fff" fill-opacity="0.85"></text>
+        <svg data-icon viewBox="0 0 48 48" fill="none" style="overflow:visible"></svg>
       </g>`
     badgeRoot.innerHTML = `<div class="fx-badge-anchor"><svg width="1" height="1" style="overflow:visible">
       <defs><clipPath id="fx-badge-clip"><circle data-clip cx="0" cy="0" r="100"/></clipPath></defs>
@@ -714,6 +717,7 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
         rule: pick<SVGLineElement>(group, "[data-rule]"),
         en: pick<SVGTextElement>(group, "[data-en]"),
         jp: pick<SVGTextElement>(group, "[data-jp]"),
+        icon: pick<SVGSVGElement>(group, "[data-icon]"),
       }
     }
     let currentLabel = readLabel("a")
@@ -722,7 +726,8 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
     gsap.set(spareLabel.group, { opacity: 0 })
 
     const writeLabel = (label: ReturnType<typeof readLabel>, index: number) => {
-      label.num.textContent = formatIndex(index)
+      label.num.textContent = ""
+      label.icon.innerHTML = badgeIcons[index]?.markup(accent) ?? ""
       label.en.textContent = badgeLabelsEn[index]?.toUpperCase() ?? ""
       label.jp.textContent = slideLabelsJa[index] ?? ""
     }
@@ -734,27 +739,37 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
       badgeClip.setAttribute("r", String(radius * 0.9))
       badgeRings.forEach((ring) => ring.setAttribute("r", String(radius)))
       for (const label of [currentLabel, spareLabel]) {
-        label.num.setAttribute("font-size", String(radius * 0.5))
-        label.num.setAttribute("y", String(radius * 0.13))
+        label.icon.setAttribute("x", String(-radius * 0.3))
+        label.icon.setAttribute("y", String(-radius * 0.62))
+        label.icon.setAttribute("width", String(radius * 0.6))
+        label.icon.setAttribute("height", String(radius * 0.6))
         label.rule.setAttribute("x1", String(-radius * 0.14))
         label.rule.setAttribute("x2", String(radius * 0.14))
-        label.rule.setAttribute("y1", String(radius * 0.28))
-        label.rule.setAttribute("y2", String(radius * 0.28))
+        label.rule.setAttribute("y1", String(radius * 0.2))
+        label.rule.setAttribute("y2", String(radius * 0.2))
         label.en.setAttribute("font-size", String(Math.max(9, radius * 0.075)))
         label.en.setAttribute("letter-spacing", String(radius * 0.02))
-        label.en.setAttribute("y", String(radius * 0.44))
+        label.en.setAttribute("y", String(radius * 0.38))
         label.jp.setAttribute("font-size", String(Math.max(10, radius * 0.088)))
-        label.jp.setAttribute("y", String(radius * 0.6))
+        label.jp.setAttribute("y", String(radius * 0.55))
       }
     }
 
+    let stopIcon = () => {}
+    const playIcon = (label: ReturnType<typeof readLabel>, index: number, delay: number) => {
+      stopIcon()
+      const icon = badgeIcons[index]
+      stopIcon = icon ? runIconDraw(label.icon, icon.steps, badgeIconDuration, delay) : () => {}
+    }
+
     // 円の中の番号を、カウントダウンの桁のように縦に送って入れ替える。
-    const showBadge = (index: number) => {
+    const showBadge = (index: number, iconDelay = 0) => {
       writeLabel(currentLabel, index)
       gsap.killTweensOf([currentLabel.group, spareLabel.group])
       gsap.set(currentLabel.group, { opacity: 1, y: 0 })
       gsap.set(spareLabel.group, { opacity: 0, y: 0 })
       shownIndex = index
+      playIcon(currentLabel, index, iconDelay)
     }
 
     const fireRipples = () => {
@@ -772,6 +787,7 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
     const rollBadge = (index: number, direction: 1 | -1) => {
       const shift = geometry.finalRadius * window.innerHeight * 0.5 * direction
       writeLabel(spareLabel, index)
+      playIcon(spareLabel, index, 0.2)
       gsap.killTweensOf([currentLabel.group, spareLabel.group])
       gsap.fromTo(spareLabel.group, { y: shift, opacity: 0 }, { y: 0, opacity: 1, duration: 0.7, ease: "power3.out" })
       gsap.to(currentLabel.group, { y: -shift, opacity: 0, duration: 0.45, ease: "power2.in" })
@@ -1261,6 +1277,7 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
         moveRail(1, transitionDuration)
         playChrome(1)
         setCue(false)
+        showBadge(1, transitionDuration * 0.75)
         firstTimeline.play(0)
         return
       }
@@ -1365,6 +1382,7 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
       window.removeEventListener("fx:glitch", onGlitchEvent)
       gsap.ticker.remove(glitchTick)
       endGlitches()
+      stopIcon()
       glitchDefs.remove()
       introTimeline?.kill()
       firstTimeline.kill()
