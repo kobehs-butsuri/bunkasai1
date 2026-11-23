@@ -26,6 +26,10 @@ interface TransitionUniforms {
   echoPhase: WebGLUniformLocation | null
   sheen: WebGLUniformLocation | null
   sheenStrength: WebGLUniformLocation | null
+  fxA: WebGLUniformLocation | null
+  fxB: WebGLUniformLocation | null
+  fxC: WebGLUniformLocation | null
+  fxD: WebGLUniformLocation | null
 }
 
 const transitionColor = "#c60157"
@@ -62,6 +66,12 @@ uniform float uEcho;
 uniform float uEchoPhase;
 uniform float uSheen;
 uniform float uSheenStrength;
+// Glitch bursts (all 0 at rest). uFxA = block, tracking, static, smear / uFxB = interlace, slice, rgb, seed
+// uFxC = block region (centre xy, half-size zw) / uFxD = tracking y, tracking height, smear x, smear width
+uniform vec4 uFxA;
+uniform vec4 uFxB;
+uniform vec4 uFxC;
+uniform vec4 uFxD;
 
 const vec3 solidFill = ${hexToGLSLVec3(transitionColor)};
 
@@ -96,10 +106,11 @@ vec2 channelDisplacement(vec2 edgePoint, float time, float seed) {
     return vec2(cos(direction), sin(direction)) * magnitude;
 }
 
-void main() {
-    vec2 uv = gl_FragCoord.xy / uResolution;
-    float aspect = uResolution.x / uResolution.y;
+vec4 shapeFragment(vec2 uv, float aspect) {
     float progress = clamp(uProgress, 0.0, 1.0);
+    // Glitch bursts push the edge effects up for a moment, even on the finished circle.
+    float chroma = uChromaticAberration * (1.0 + 0.9 * uFxB.z);
+    float glitchAmount = max(uGlitch, uFxB.y * 0.9 + uFxB.z * 0.5);
 
     // The whole shape is ONE family of circular arcs described by a signed curvature k:
     //   k < 0 hanging catenary (smile) / k = 0 flat / k > 0 dome, and finally the circle.
@@ -138,10 +149,9 @@ void main() {
     }
 
     // Far from the edge nothing but the flat fill (and the contour lines) can change, so skip the expensive noise.
-    float guardBand = 0.04 + 0.023 * uChromaticAberration * max(1.0, uGlitch);
+    float guardBand = 0.04 + 0.023 * chroma * max(1.0, glitchAmount);
     if (abs(baseDistance) > guardBand) {
-        gl_FragColor = baseDistance < 0.0 ? vec4(fillColor, 1.0) : vec4(solidFill, echoAlpha);
-        return;
+        return baseDistance < 0.0 ? vec4(fillColor, 1.0) : vec4(solidFill, echoAlpha);
     }
 
     // Eased in over wide windows so that none of these effects pops on or off.
@@ -175,15 +185,15 @@ void main() {
     float glitchColumn = smoothstep(0.70, 0.97, columnNoise);
     float steppedColumn = floor(columnNoise * 5.0) / 4.0;
     float digitalEdgeMask = 1.0 - smoothstep(0.004, 0.03, abs(baseDistance));
-    float verticalOffset = (mix(columnNoise, steppedColumn, 0.62) - 0.5) * 0.045 * glitchColumn * uGlitch * digitalEdgeMask;
+    float verticalOffset = (mix(columnNoise, steppedColumn, 0.62) - 0.5) * 0.045 * glitchColumn * glitchAmount * digitalEdgeMask;
     float distortedDistance = baseDistance + organicDistortion + verticalOffset;
     float edgeWidth = 0.0011 + uNoiseConcentration * 0.00075;
     float baseFill = 1.0 - smoothstep(-edgeWidth, edgeWidth, baseDistance);
-    float chromaVisibility = max(edgeVisibility, glitchColumn * uGlitch);
+    float chromaVisibility = max(max(edgeVisibility, glitchColumn * glitchAmount), uFxB.z * 0.7);
     vec2 edgeNormal = arcNormal;
-    vec2 redShift = channelDisplacement(edgePoint, uTime, 3.0) * uChromaticAberration * chromaVisibility;
-    vec2 greenShift = channelDisplacement(edgePoint, uTime, 19.0) * uChromaticAberration * chromaVisibility;
-    vec2 blueShift = channelDisplacement(edgePoint, uTime, 47.0) * uChromaticAberration * chromaVisibility;
+    vec2 redShift = channelDisplacement(edgePoint, uTime, 3.0) * chroma * chromaVisibility;
+    vec2 greenShift = channelDisplacement(edgePoint, uTime, 19.0) * chroma * chromaVisibility;
+    vec2 blueShift = channelDisplacement(edgePoint, uTime, 47.0) * chroma * chromaVisibility;
     float redOffset = dot(redShift, edgeNormal);
     float greenOffset = dot(greenShift, edgeNormal);
     float blueOffset = dot(blueShift, edgeNormal);
@@ -205,7 +215,104 @@ void main() {
 
     float finalAlpha = clamp(alpha + echoAlpha * (1.0 - alpha), 0.0, 1.0);
     vec3 finalColor = mix(fillColor, color, clamp(alpha * 4.0, 0.0, 1.0));
-    gl_FragColor = vec4(finalColor, finalAlpha);
+    return vec4(finalColor, finalAlpha);
+}
+
+vec4 overlay(vec4 under, vec3 color, float amount) {
+    float outAlpha = amount + under.a * (1.0 - amount);
+    vec3 outColor = (color * amount + under.rgb * under.a * (1.0 - amount)) / max(outAlpha, 0.0001);
+    return vec4(outColor, outAlpha);
+}
+
+// Digital video faults drawn over the whole screen (everything is 0 unless a burst is running).
+vec4 glitchOverlay(vec2 uv) {
+    vec4 result = vec4(0.0);
+    vec2 frag = gl_FragCoord.xy;
+    float seed = uFxB.w;
+    float unit = uResolution.y / 900.0;
+
+    // Macroblock corruption: grid cells inside a rectangle are replaced by flat colours, like broken compression.
+    if (uFxA.x > 0.001) {
+        vec2 d = abs(uv - uFxC.xy) / max(uFxC.zw, vec2(0.001));
+        if (max(d.x, d.y) < 1.0) {
+            vec2 cell = floor(frag / (22.0 * unit));
+            float on = step(0.5, hash(cell + seed * 7.13)) * uFxA.x;
+            float pick = hash(cell * 1.73 + seed * 3.7);
+            vec3 blockColor = pick < 0.26 ? vec3(0.78, 0.0, 0.34)
+                : (pick < 0.46 ? vec3(0.0, 0.88, 0.72)
+                : (pick < 0.64 ? vec3(0.98)
+                : (pick < 0.78 ? vec3(0.06)
+                : (pick < 0.9 ? vec3(0.1, 0.95, 0.45) : vec3(0.9, 0.1, 0.7)))));
+            result = overlay(result, blockColor, on * 0.8);
+        }
+    }
+
+    // VHS tracking bar: a noisy band sweeping down the screen with cyan/magenta fringes at its edges.
+    if (uFxA.y > 0.001) {
+        float dy = (uv.y - uFxD.x) / max(uFxD.y, 0.001);
+        if (abs(dy) < 1.35) {
+            float inBand = 1.0 - step(1.0, abs(dy));
+            float row = floor(frag.y / (2.0 * unit));
+            float streak = step(0.55, hash(vec2(row, seed * 2.9)));
+            float grain = hash(frag + seed * 91.0);
+            result = overlay(result, vec3(0.93), inBand * uFxA.y * (0.1 + 0.4 * streak * grain));
+            float edge = 1.0 - smoothstep(0.0, 0.1, abs(abs(dy) - 1.0));
+            vec3 fringe = dy > 0.0 ? vec3(0.9, 0.1, 0.6) : vec3(0.0, 0.9, 0.9);
+            result = overlay(result, fringe, edge * 0.55 * uFxA.y);
+        }
+    }
+
+    // Static: sparse snow and a few horizontal dropout lines.
+    if (uFxA.z > 0.001) {
+        float snow = hash(frag + seed * 57.3);
+        float line = step(0.93, hash(vec2(floor(frag.y / (3.0 * unit)), seed * 5.1)));
+        result = overlay(result, vec3(snow > 0.5 ? 1.0 : 0.05), uFxA.z * (0.14 * step(0.55, snow) + 0.3 * line));
+    }
+
+    // Pixel stretch: vertical colour streaks inside a horizontal range, like smeared pixels.
+    if (uFxA.w > 0.001) {
+        if (uv.x >= uFxD.z && uv.x <= uFxD.z + uFxD.w) {
+            float column = floor(frag.x / (7.0 * unit));
+            float top = 0.25 + 0.65 * hash(vec2(column, seed * 1.3));
+            float length = 0.15 + 0.6 * hash(vec2(column * 1.7, seed * 2.3));
+            float inStreak = step(uv.y, top) * step(top - length, uv.y);
+            float live = step(0.35, hash(vec2(column * 3.1, seed)));
+            float pick = hash(vec2(column, seed * 4.1));
+            vec3 streak = pick < 0.34 ? vec3(0.78, 0.0, 0.34) : (pick < 0.62 ? vec3(0.0, 0.85, 0.8) : (pick < 0.84 ? vec3(0.98) : vec3(0.08)));
+            result = overlay(result, streak, live * inStreak * uFxA.w * 0.85);
+        }
+    }
+
+    // Interlace flicker: alternating dark lines plus a slow rolling bar.
+    if (uFxB.x > 0.001) {
+        float line = step(0.5, fract((frag.y + seed * 7.0) / (4.0 * unit)));
+        float roll = smoothstep(0.0, 0.5, fract(uv.y * 0.5 - seed * 0.07));
+        result = overlay(result, vec3(0.0), uFxB.x * (0.1 * line + 0.06 * roll));
+    }
+
+    return result;
+}
+
+void main() {
+    vec2 uv = gl_FragCoord.xy / uResolution;
+    float aspect = uResolution.x / uResolution.y;
+    vec2 shapeUv = uv;
+    // Slice tearing: horizontal bands of the shape slide sideways by random amounts.
+    if (uFxB.y > 0.001) {
+        float band = floor(uv.y * 26.0);
+        float picked = step(0.62, hash(vec2(band, uFxB.w * 1.37)));
+        shapeUv.x += (hash(vec2(band * 1.9, uFxB.w)) - 0.5) * 0.16 * picked * uFxB.y;
+        // ...and vertical strips slide up/down, which is what tears the (nearly horizontal) bottom band.
+        float strip = floor(uv.x * 34.0);
+        float pickedStrip = step(0.7, hash(vec2(strip, uFxB.w * 2.1)));
+        shapeUv.y += (hash(vec2(strip * 1.3, uFxB.w + 9.0)) - 0.5) * 0.07 * pickedStrip * uFxB.y;
+    }
+    vec4 color = shapeFragment(shapeUv, aspect);
+    if (uFxA.x + uFxA.y + uFxA.z + uFxA.w + uFxB.x > 0.001) {
+        vec4 glitch = glitchOverlay(uv);
+        color = overlay(color, glitch.rgb, glitch.a);
+    }
+    gl_FragColor = color;
 }
 `
 
@@ -250,6 +357,79 @@ const railTop = 12
 const railStep = 49
 const tickY = (index: number) => railTop + index * railStep
 const badgeLabelsEn = ["Home", "Information", "News", "Access", "Links"]
+
+// ---- 映像不良(グリッチ)の演出 ----
+// 待機中にランダムな間隔で、下の種類のどれか1つ(たまに2つ続けて)が短時間だけ起きる。
+// 点滅の激しい演出は光過敏の人に負担になるため、prefers-reduced-motion では一切起こさない。
+// また、ネガ反転のように明暗が大きく変わるものは数が少なく、20秒以上あけないと起きない。
+const glitchConfig = {
+  minDelay: 3500, // 次に起きるまでの間隔(ms)の下限
+  maxDelay: 9500, // 同・上限
+  clusterChance: 0.22, // 続けてもう一発起きる確率
+  negativeCooldown: 20000,
+  // グリッチを出すスライド(0 = 01 のホームだけ)。情報を読んでもらうスライドでは起こさない。
+  slideIndex: 0,
+}
+
+type GlitchKind = "rgb" | "slice" | "block" | "tracking" | "static" | "smear" | "negative" | "stutter" | "interlace"
+
+// weight: 出やすさ / duration: 続く時間(ms)の範囲
+const glitchKinds: ReadonlyArray<{ kind: GlitchKind; weight: number; duration: readonly [number, number] }> = [
+  { kind: "rgb", weight: 18, duration: [160, 340] }, // RGBチャンネルのずれ(色収差)
+  { kind: "slice", weight: 18, duration: [180, 380] }, // 横帯のずれ(スキャンの乱れ)
+  { kind: "block", weight: 14, duration: [200, 420] }, // 圧縮ブロックの崩れ(データモッシュ風)
+  { kind: "tracking", weight: 12, duration: [320, 620] }, // VHSのトラッキングノイズ帯
+  { kind: "static", weight: 8, duration: [120, 260] }, // 砂嵐
+  { kind: "smear", weight: 10, duration: [200, 420] }, // ピクセルの引き伸ばし
+  { kind: "negative", weight: 4, duration: [60, 110] }, // ネガ反転(一瞬)
+  { kind: "stutter", weight: 8, duration: [220, 420] }, // コマ飛び・フリーズ
+  { kind: "interlace", weight: 8, duration: [260, 520] }, // 走査線のちらつき
+]
+
+interface GlitchBurst {
+  kind: GlitchKind
+  start: number
+  duration: number
+  seed: number
+  strength: number
+  hold: boolean // プレビュー用: 強さを一定に保つ
+  cx: number
+  cy: number
+  hx: number
+  hy: number
+  trackH: number
+  smearX: number
+  smearW: number
+}
+
+const hash1 = (x: number) => {
+  const v = Math.sin(x * 127.1 + 311.7) * 43758.5453
+  return v - Math.floor(v)
+}
+
+// DOM(文字やロゴ)に掛ける SVG フィルター: 横帯のずれ + RGBチャンネルのずれ。
+// 強さは属性(scale / dx)で動かす。0 のときは何も変えない。
+const glitchFilterMarkup = `<svg width="0" height="0" focusable="false" aria-hidden="true">
+  <filter id="fx-dom-glitch" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feFlood data-fx="paper" flood-color="#ffffff" result="paper"/>
+    <feComposite in="SourceGraphic" in2="paper" operator="over" result="flat"/>
+    <feTurbulence data-fx="turbulence" type="fractalNoise" baseFrequency="0 0.032" numOctaves="1" seed="1" result="noise"/>
+    <feComponentTransfer in="noise" result="bands">
+      <feFuncR type="discrete" tableValues="0.5 0.05 0.95 0.5 0.2 0.8 0.5 0.35"/>
+      <feFuncG type="linear" slope="0" intercept="0.5"/>
+      <feFuncB type="linear" slope="0" intercept="0.5"/>
+      <feFuncA type="linear" slope="0" intercept="1"/>
+    </feComponentTransfer>
+    <feDisplacementMap data-fx="displace" in="flat" in2="bands" scale="0" xChannelSelector="R" yChannelSelector="G" result="torn"/>
+    <feColorMatrix in="torn" type="matrix" values="1 0 0 0 0  0 0 0 0 1  0 0 0 0 1  0 0 0 1 0" result="red"/>
+    <feOffset data-fx="offsetRed" in="red" dx="0" dy="0" result="redShifted"/>
+    <feColorMatrix in="torn" type="matrix" values="0 0 0 0 1  0 1 0 0 0  0 0 0 0 1  0 0 0 1 0" result="green"/>
+    <feColorMatrix in="torn" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 1 0 0  0 0 0 1 0" result="blue"/>
+    <feOffset data-fx="offsetBlue" in="blue" dx="0" dy="0" result="blueShifted"/>
+    <feBlend in="redShifted" in2="green" mode="multiply" result="redGreen"/>
+    <feBlend in="redGreen" in2="blueShifted" mode="multiply"/>
+  </filter>
+</svg>`
 
 type CurveKeys = ReadonlyArray<readonly [number, number]>
 
@@ -405,6 +585,10 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
             echoPhase: uniform("uEchoPhase"),
             sheen: uniform("uSheen"),
             sheenStrength: uniform("uSheenStrength"),
+            fxA: uniform("uFxA"),
+            fxB: uniform("uFxB"),
+            fxC: uniform("uFxC"),
+            fxD: uniform("uFxD"),
           }
         } else {
           shaderReady = false
@@ -430,6 +614,20 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
       echoPhase: 0,
       sheen: 0,
       sheenStrength: 0,
+      fxBlock: 0,
+      fxTrack: 0,
+      fxStatic: 0,
+      fxSmear: 0,
+      fxInterlace: 0,
+      fxSlice: 0,
+      fxRgb: 0,
+      fxSeed: 0,
+      fxRegion: [0.5, 0.5, 0.2, 0.1],
+      fxTrackY: 0,
+      fxTrackH: 0.1,
+      fxSmearX: 0.2,
+      fxSmearW: 0.15,
+      fxFreeze: false,
       // 導入演出: 0 のとき下端のバンドは画面の外にあり、1 で定位置に収まる。
       intro: introState.played || window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 0,
     }
@@ -440,6 +638,8 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
     const previousBodyOverflow = document.body.style.overflow
     let animationFrame = 0
     let lastFrame = 0
+    let lastTimestamp = 0
+    let shaderTime = 0
     let disposed = false
     let isTransitioning = false
     let wheelDelta = 0
@@ -450,6 +650,7 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
     let cooldownUntil = 0
     let firstTransitionTarget = 1
     let introActive = false
+    let bursts: GlitchBurst[] = []
 
     document.documentElement.style.overflow = "hidden"
     document.body.style.overflow = "hidden"
@@ -496,7 +697,7 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
         <text data-en x="0" text-anchor="middle" font-weight="600" fill="#fff"></text>
         <text data-jp x="0" text-anchor="middle" fill="#fff" fill-opacity="0.85"></text>
       </g>`
-    badgeRoot.innerHTML = `<div class="fx-badge-anchor"><svg width="0" height="0" style="overflow:visible">
+    badgeRoot.innerHTML = `<div class="fx-badge-anchor"><svg width="1" height="1" style="overflow:visible">
       <defs><clipPath id="fx-badge-clip"><circle data-clip cx="0" cy="0" r="100"/></clipPath></defs>
       <circle data-ring cx="0" cy="0" r="100" fill="none" stroke="${accent}" stroke-width="1" opacity="0"/>
       <circle data-ring cx="0" cy="0" r="100" fill="none" stroke="${accent}" stroke-width="1" opacity="0"/>
@@ -624,6 +825,217 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
     layoutBadge()
     if (activeSlideRef.current >= 1) snapChrome(activeSlideRef.current)
 
+
+    // ---- 映像不良(グリッチ)エンジン ----
+    // 形はシェーダー(画面全体への重ね描き + 形の帯ずれ)、文字やロゴは SVG フィルターと CSS で崩す。
+    const glitchContainer = slideElements[0].parentElement as HTMLElement | null
+    // 本体だけでなく、画面に重なる飾り(章バッジ・レール・SCROLL)も同じように崩す。
+    const glitchTargets = [glitchContainer, badgeRoot, railRoot, cueRoot].filter((target): target is HTMLElement => Boolean(target))
+    const glitchDefs = document.createElement("div")
+    glitchDefs.setAttribute("aria-hidden", "true")
+    glitchDefs.style.cssText = "position:absolute;width:0;height:0;overflow:hidden;pointer-events:none"
+    glitchDefs.innerHTML = glitchFilterMarkup
+    document.body.appendChild(glitchDefs)
+    const fxNode = (name: string) => glitchDefs.querySelector(`[data-fx="${name}"]`) as SVGElement
+    const fxPaper = fxNode("paper")
+    const fxTurbulence = fxNode("turbulence")
+    const fxDisplace = fxNode("displace")
+    const fxOffsetRed = fxNode("offsetRed")
+    const fxOffsetBlue = fxNode("offsetBlue")
+
+    let glitchTimer = 0
+    let clusterTimer = 0
+    let lastGlitchKind: GlitchKind | null = null
+    let lastNegativeAt = -Infinity
+    let appliedFilter = ""
+    let appliedTransform = ""
+    let appliedNegative = false
+    const glitchCanRun = () => !disposed && !reducedMotion.matches && activeSlideRef.current === glitchConfig.slideIndex
+
+    const pickGlitchKind = (): GlitchKind => {
+      const pool = glitchKinds.filter((entry) => entry.kind !== lastGlitchKind && (entry.kind !== "negative" || performance.now() - lastNegativeAt > glitchConfig.negativeCooldown))
+      let roll = Math.random() * pool.reduce((sum, entry) => sum + entry.weight, 0)
+      for (const entry of pool) {
+        roll -= entry.weight
+        if (roll <= 0) return entry.kind
+      }
+      return pool[0].kind
+    }
+
+    const startBurst = (kind: GlitchKind, options: { hold?: number } = {}) => {
+      const spec = glitchKinds.find((entry) => entry.kind === kind)
+      if (!spec) return
+      const now = performance.now()
+      const hold = options.hold ?? 0
+      if (kind === "negative") lastNegativeAt = now
+      lastGlitchKind = kind
+      bursts.push({
+        kind,
+        start: now,
+        duration: hold > 0 ? hold : lerp(spec.duration[0], spec.duration[1], Math.random()),
+        seed: Math.floor(Math.random() * 500),
+        strength: 0.7 + Math.random() * 0.3,
+        hold: hold > 0,
+        cx: lerp(0.15, 0.85, Math.random()),
+        cy: lerp(0.2, 0.8, Math.random()),
+        hx: lerp(0.08, 0.3, Math.random()),
+        hy: lerp(0.04, 0.16, Math.random()),
+        trackH: lerp(0.06, 0.14, Math.random()),
+        smearX: lerp(0.05, 0.75, Math.random()),
+        smearW: lerp(0.08, 0.22, Math.random()),
+      })
+    }
+
+    // ネガ反転は背景ごと反転させたいので、ページ全体(<html>)に掛ける。ごく短時間・低頻度のみ。
+    const setNegative = (on: boolean) => {
+      if (on === appliedNegative) return
+      document.documentElement.style.filter = on ? "invert(1) hue-rotate(180deg)" : ""
+      appliedNegative = on
+    }
+
+    const clearGlitchDom = () => {
+      setNegative(false)
+      if (appliedFilter) glitchTargets.forEach((target) => { target.style.filter = "" })
+      if (appliedTransform) glitchTargets.forEach((target) => { target.style.transform = "" })
+      appliedFilter = ""
+      appliedTransform = ""
+    }
+
+    const endGlitches = () => {
+      bursts = []
+      values.fxBlock = values.fxTrack = values.fxStatic = values.fxSmear = 0
+      values.fxInterlace = values.fxSlice = values.fxRgb = 0
+      values.fxFreeze = false
+      clearGlitchDom()
+    }
+
+    // 毎フレーム、動いている発生の強さを合成してシェーダーと DOM に反映する。
+    // 強さは 55ms ごとにランダムに跳ね(デジタルの不安定さ)、終盤に向けて静かに消える。
+    const glitchTick = () => {
+      if (bursts.length === 0) return
+      const now = performance.now()
+      bursts = bursts.filter((burst) => now - burst.start < burst.duration)
+      let block = 0, track = 0, noise = 0, smear = 0, interlace = 0, slice = 0, rgb = 0
+      let domSlice = 0, domRgb = 0, shiftX = 0, shiftY = 0
+      let negative = false
+      let freeze = false
+      for (const burst of bursts) {
+        const elapsed = now - burst.start
+        const progress = elapsed / burst.duration
+        const step = Math.floor(elapsed / 55)
+        const roll = hash1(step + burst.seed)
+        const flicker = burst.hold ? 1 : elapsed < 40 ? 1 : roll > 0.25 ? 0.45 + 0.55 * roll : 0.12
+        const fade = burst.hold ? 1 : 1 - smoothstep(0.78, 1, progress)
+        const k = flicker * fade * burst.strength
+        const jitter = (hash1(step * 3.1 + burst.seed) - 0.5) * 2
+        switch (burst.kind) {
+          case "rgb":
+            rgb = Math.max(rgb, k)
+            domRgb = Math.max(domRgb, k * 9)
+            break
+          case "slice":
+            slice = Math.max(slice, k)
+            domSlice = Math.max(domSlice, k * 60)
+            domRgb = Math.max(domRgb, k * 4)
+            break
+          case "block":
+            block = Math.max(block, k)
+            values.fxRegion = [burst.cx, burst.cy, burst.hx, burst.hy]
+            break
+          case "tracking":
+            track = Math.max(track, k)
+            values.fxTrackY = lerp(1.1, -0.1, progress)
+            values.fxTrackH = burst.trackH
+            shiftX += jitter * 5 * k
+            break
+          case "static":
+            noise = Math.max(noise, k)
+            break
+          case "smear":
+            smear = Math.max(smear, k)
+            values.fxSmearX = burst.smearX
+            values.fxSmearW = burst.smearW
+            break
+          case "negative":
+            negative = true
+            break
+          case "stutter":
+            // 画面が一瞬止まり、ずれた位置に飛ぶ。縁のゆらぎの時間も止める。
+            freeze = progress < 0.85
+            shiftX += jitter * 14 * k
+            shiftY += (hash1(step * 5.3 + burst.seed) - 0.5) * 2 * 8 * k
+            break
+          case "interlace":
+            interlace = Math.max(interlace, burst.hold ? 1 : fade * (0.6 + 0.4 * roll) * burst.strength)
+            shiftY += Math.sin(elapsed / 18) * 1.5 * fade
+            break
+        }
+      }
+      values.fxBlock = block
+      values.fxTrack = track
+      values.fxStatic = noise
+      values.fxSmear = smear
+      values.fxInterlace = interlace
+      values.fxSlice = slice
+      values.fxRgb = rgb
+      values.fxFreeze = freeze
+      // シードは小さく保つ(シェーダーの sin() は引数が大きいと精度が落ちて模様が出る)。
+      values.fxSeed = (Math.floor(now / 55) + (bursts[0]?.seed ?? 0)) % 29
+
+      const parts: string[] = []
+      if (domSlice > 0.5 || domRgb > 0.3) {
+        const background = getComputedStyle(document.documentElement).backgroundColor
+        fxPaper.setAttribute("flood-color", background && background !== "rgba(0, 0, 0, 0)" ? background : "#ffffff")
+        fxTurbulence.setAttribute("seed", String((Math.floor(now / 55) % 1000) + 1))
+        fxDisplace.setAttribute("scale", domSlice.toFixed(1))
+        fxOffsetRed.setAttribute("dx", (-domRgb).toFixed(1))
+        fxOffsetBlue.setAttribute("dx", domRgb.toFixed(1))
+        parts.push("url(#fx-dom-glitch)")
+      }
+      setNegative(negative)
+      const filter = parts.join(" ")
+      const transform = shiftX || shiftY ? `translate(${shiftX.toFixed(1)}px, ${shiftY.toFixed(1)}px)` : ""
+      if (filter !== appliedFilter) glitchTargets.forEach((target) => { target.style.filter = filter })
+      if (transform !== appliedTransform) glitchTargets.forEach((target) => { target.style.transform = transform })
+      appliedFilter = filter
+      appliedTransform = transform
+      if (bursts.length === 0) endGlitches()
+    }
+
+    const scheduleGlitch = (delay?: number) => {
+      window.clearTimeout(glitchTimer)
+      if (!glitchCanRun()) return
+      glitchTimer = window.setTimeout(fireGlitch, delay ?? lerp(glitchConfig.minDelay, glitchConfig.maxDelay, Math.random()))
+    }
+
+    function fireGlitch() {
+      if (!glitchCanRun()) return
+      if (document.hidden || isTransitioning || introActive || bursts.length > 0) {
+        scheduleGlitch(1000)
+        return
+      }
+      startBurst(pickGlitchKind())
+      if (Math.random() < glitchConfig.clusterChance) {
+        window.clearTimeout(clusterTimer)
+        clusterTimer = window.setTimeout(() => {
+          if (glitchCanRun() && !isTransitioning) startBurst(pickGlitchKind())
+        }, 140 + Math.random() * 200)
+      }
+      scheduleGlitch()
+    }
+
+    // 開発用: コンソールから効果を見られる。
+    //   window.dispatchEvent(new CustomEvent("fx:glitch", { detail: { kind: "slice" } }))
+    //   detail.hold(ms) を付けると、強さを一定に保ったまま指定時間だけ続く。
+    const onGlitchEvent = (event: Event) => {
+      if (!glitchCanRun()) return
+      const detail = (event as CustomEvent<{ kind?: GlitchKind; hold?: number }>).detail ?? {}
+      const kind = glitchKinds.some((entry) => entry.kind === detail.kind) ? (detail.kind as GlitchKind) : pickGlitchKind()
+      startBurst(kind, { hold: detail.hold })
+    }
+    window.addEventListener("fx:glitch", onGlitchEvent)
+    gsap.ticker.add(glitchTick)
+
     // ---- 導入演出(読み込み時) ----
     // ヘッダーとヒーローの要素は SSR の時点から非表示にしてあり(page.tsx)、ここで一斉に・順序立てて見せる。
     const introItems = Array.from(slideElements[0].querySelectorAll<HTMLElement>("[data-intro]"))
@@ -637,6 +1049,7 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
       gsap.set(introItems, { clearProps: "opacity,transform,filter" })
       gsap.set([railRoot, cueRoot], { opacity: 1 })
       introState.played = true
+      scheduleGlitch(lerp(2500, 5000, Math.random()))
     }
 
     const startIntro = () => {
@@ -653,6 +1066,7 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
           introActive = false
           introState.played = true
           gsap.set(introItems, { clearProps: "opacity,transform,filter" })
+          scheduleGlitch(lerp(2500, 5000, Math.random()))
         },
       })
       introTimeline
@@ -742,8 +1156,11 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
     const render = (timestamp: number) => {
       if (disposed || !gl || !program || !uniforms) return
       animationFrame = window.requestAnimationFrame(render)
+      // 縁のゆらぎの時間。コマ飛びの間だけ止める。
+      if (lastTimestamp && !values.fxFreeze) shaderTime += timestamp - lastTimestamp
+      lastTimestamp = timestamp
       // 遷移中は画面のリフレッシュレートで描く(30fpsだと動きがコマ落ちして途切れて見える)。
-      // 待機中の縁のゆらぎだけは負荷を抑えて30fpsにする。
+      // 待機中とグリッチ中は30fps(グリッチのちらつきは55msごとに変わるので十分)。
       if (!isTransitioning && timestamp - lastFrame < 32) return
       lastFrame = timestamp
       resizeCanvas()
@@ -751,7 +1168,7 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
       gl.clear(gl.COLOR_BUFFER_BIT)
       gl.useProgram(program)
       gl.uniform2f(uniforms.resolution, canvas.width, canvas.height)
-      gl.uniform1f(uniforms.time, reducedMotion.matches ? 0 : timestamp * 0.001)
+      gl.uniform1f(uniforms.time, reducedMotion.matches ? 0 : shaderTime * 0.001)
       gl.uniform1f(uniforms.progress, values.progress)
       gl.uniform2f(uniforms.apex, values.apexX, values.apexY - (1 - values.intro) * 0.34)
       gl.uniform1f(uniforms.curvature, values.curvature)
@@ -765,6 +1182,10 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
       gl.uniform1f(uniforms.echoPhase, values.echoPhase)
       gl.uniform1f(uniforms.sheen, values.sheen)
       gl.uniform1f(uniforms.sheenStrength, values.sheenStrength)
+      gl.uniform4f(uniforms.fxA, values.fxBlock, values.fxTrack, values.fxStatic, values.fxSmear)
+      gl.uniform4f(uniforms.fxB, values.fxInterlace, values.fxSlice, values.fxRgb, values.fxSeed)
+      gl.uniform4f(uniforms.fxC, values.fxRegion[0], values.fxRegion[1], values.fxRegion[2], values.fxRegion[3])
+      gl.uniform4f(uniforms.fxD, values.fxTrackY, values.fxTrackH, values.fxSmearX, values.fxSmearW)
       gl.enable(gl.BLEND)
       gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
@@ -781,6 +1202,9 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
       onActiveSlideChange(index)
       snapChrome(index)
       isTransitioning = false
+      // 対象のスライドに着いたときだけ次のグリッチを予約する。それ以外では予約を取り消す。
+      if (index === glitchConfig.slideIndex) scheduleGlitch()
+      else window.clearTimeout(glitchTimer)
       wheelDelta = 0
       wheelDirection = 0
       cooldownUntil = Date.now() + 220
@@ -822,6 +1246,7 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
       isTransitioning = true
       wheelDelta = 0
       wheelDirection = 0
+      endGlitches()
 
       if (reducedMotion.matches) {
         gsap.set(slideElements[currentIndex], { clearProps: "opacity,transform" })
@@ -935,6 +1360,12 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
       window.removeEventListener("keydown", onKeyDown)
       window.removeEventListener("resize", onResize)
       window.clearTimeout(introTimer)
+      window.clearTimeout(glitchTimer)
+      window.clearTimeout(clusterTimer)
+      window.removeEventListener("fx:glitch", onGlitchEvent)
+      gsap.ticker.remove(glitchTick)
+      endGlitches()
+      glitchDefs.remove()
       introTimeline?.kill()
       firstTimeline.kill()
       gsap.killTweensOf([...slideElements, values, clock, heroVisual, railState, railRoot, cueRoot, captionRoot, ...corners, ...introItems, ...Array.from(badgeRoot.querySelectorAll("*"))])
