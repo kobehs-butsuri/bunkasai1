@@ -7,8 +7,10 @@ import CinematicTransition from "@/components/cinematic-transition"
 import FixedHomeSlide from "@/components/fixed-home-slide"
 import Footer from "@/components/footer"
 import Hero from "@/components/hero"
+import SlideScroller from "@/components/slide-scroller"
 import { introState } from "@/components/intro-state"
 import LatestNews from "@/components/latest-news"
+import NewsTicker from "@/components/news-ticker"
 import festivalData from "@/data/festival.json"
 import { Day } from "@/data/types"
 
@@ -38,6 +40,7 @@ export default function Home() {
     const [activeSlide, setActiveSlide] = useState(0)
     const heroRef = useRef<HTMLElement>(null)
     const heroVisualRef = useRef<HTMLDivElement>(null)
+    const tickerRef = useRef<HTMLDivElement>(null)
     const slidesRef = useRef<Array<HTMLElement | null>>([])
 
     useEffect(() => {
@@ -90,82 +93,95 @@ export default function Home() {
                   </div>
               </FixedHomeSlide>
 
-              <FixedHomeSlide
-                title={slideTitles[1]}
-                active={activeSlide === 1}
-                setRef={(element) => { slidesRef.current[1] = element }}
+              <div
+                className="absolute inset-x-0 bottom-16 top-16 overflow-hidden opacity-0 md:bottom-0 md:top-20"
+                style={{ pointerEvents: activeSlide >= 1 ? "auto" : "none" }}
               >
-                  <div className="absolute inset-x-0 bottom-0 top-16 bg-background md:top-20">
-                      <div className="m-4 flex h-[calc(100%-2rem)] items-center justify-center overflow-hidden bg-muted">
-                          <div className="w-fit max-w-full px-4 py-6 md:px-8">
-                              {ready && label && (
-                                <p className="mb-4 text-center text-xl font-bold text-accent-foreground">
-                                    {label}
-                                </p>
-                              )}
+              <div className="absolute inset-x-0 top-0 will-change-transform">
+                <FixedHomeSlide
+                  title={slideTitles[1]}
+                  active={activeSlide === 1}
+                  windowed
+                  setRef={(element) => { slidesRef.current[1] = element }}
+                >
+                    <SlideScroller>
+                        <div className="m-4 flex min-h-[calc(var(--fx-safe-h)-16rem)] h-fit items-center justify-center bg-muted">
+                            <div className="w-fit max-w-full px-4 py-6 md:px-8">
+                                {ready && label && (
+                                  <p className="mb-4 text-center text-xl font-bold text-accent-foreground">
+                                      {label}
+                                  </p>
+                                )}
 
-                              {ready && !label && targetDate && (
-                                <>
-                                    <div className="mx-auto w-fit">
-                                        <p className="text-right">
-                                                <span className="text-[clamp(2rem,7vw,3.5rem)] font-bold text-accent-foreground">
-                                                    創立記念祭
-                                                </span>
-                                            <br />
-                                            <span className="text-2xl text-muted-foreground">まで</span>
-                                        </p>
-                                    </div>
-                                    <div className="mx-auto flex w-fit items-end">
-                                        <p className="p-2 text-center text-2xl text-muted-foreground md:text-4xl">あと</p>
-                                        <Countdown
-                                          date={targetDate}
-                                          className="text-[clamp(3rem,14vw,8rem)] font-bold text-accent"
-                                        />
-                                        <p className="p-2 text-center text-2xl text-muted-foreground md:text-4xl">日</p>
-                                    </div>
-                                </>
-                              )}
-                          </div>
-                      </div>
-                  </div>
-              </FixedHomeSlide>
+                                {ready && !label && targetDate && (
+                                  <>
+                                      <div className="mx-auto w-fit">
+                                          <p className="text-right">
+                                                  <span className="text-[clamp(2rem,7vw,3.5rem)] font-bold text-accent-foreground">
+                                                      創立記念祭
+                                                  </span>
+                                              <br />
+                                              <span className="text-2xl text-muted-foreground">まで</span>
+                                          </p>
+                                      </div>
+                                      <div className="mx-auto flex w-fit items-end">
+                                          <p className="p-2 text-center text-2xl text-muted-foreground md:text-4xl">あと</p>
+                                          <Countdown
+                                            date={targetDate}
+                                            className="text-[clamp(3rem,14vw,8rem)] font-bold text-accent"
+                                          />
+                                          <p className="p-2 text-center text-2xl text-muted-foreground md:text-4xl">日</p>
+                                      </div>
+                                  </>
+                                )}
+                            </div>
+                        </div>
+                    </SlideScroller>
+                </FixedHomeSlide>
 
-              <FixedHomeSlide
-                title={slideTitles[2]}
-                active={activeSlide === 2}
-                setRef={(element) => { slidesRef.current[2] = element }}
-              >
-                  <div className="absolute inset-x-0 bottom-0 top-16 md:top-20">
-                      <LatestNews compact />
-                  </div>
-              </FixedHomeSlide>
+                <FixedHomeSlide
+                  title={slideTitles[2]}
+                  active={activeSlide === 2}
+                  windowed
+                  setRef={(element) => { slidesRef.current[2] = element }}
+                >
+                    <SlideScroller>
+                        <LatestNews compact />
+                    </SlideScroller>
+                </FixedHomeSlide>
 
-              <FixedHomeSlide
-                title={slideTitles[3]}
-                active={activeSlide === 3}
-                setRef={(element) => { slidesRef.current[3] = element }}
-              >
-                  <div className="absolute inset-x-0 bottom-0 top-16 md:top-20">
-                      <AccessBanner compact />
-                  </div>
-              </FixedHomeSlide>
+                <FixedHomeSlide
+                  title={slideTitles[3]}
+                  active={activeSlide === 3}
+                  windowed
+                  setRef={(element) => { slidesRef.current[3] = element }}
+                >
+                    <SlideScroller>
+                        <AccessBanner compact />
+                    </SlideScroller>
+                </FixedHomeSlide>
 
-              <FixedHomeSlide
-                title={slideTitles[4]}
-                active={activeSlide === 4}
-                setRef={(element) => { slidesRef.current[4] = element }}
-              >
-                  <div className="absolute inset-x-0 bottom-0 top-16 md:top-20">
-                      <Footer compact />
-                  </div>
-              </FixedHomeSlide>
+                <FixedHomeSlide
+                  title={slideTitles[4]}
+                  active={activeSlide === 4}
+                  windowed
+                  setRef={(element) => { slidesRef.current[4] = element }}
+                >
+                    <SlideScroller>
+                        <Footer compact />
+                    </SlideScroller>
+                </FixedHomeSlide>
+              </div>
+              </div>
           </div>
 
           <p aria-live="polite" className="sr-only">
               {slideTitles[activeSlide]}、{activeSlide + 1} / {slideTitles.length}
           </p>
+          <NewsTicker active={activeSlide === 0} tickerRef={tickerRef} />
           <CinematicTransition
             slidesRef={slidesRef}
+            tickerRef={tickerRef}
             heroVisualRef={heroVisualRef}
             onActiveSlideChange={setActiveSlide}
           />

@@ -18,8 +18,8 @@ export default function Footer({ compact = false }: { compact?: boolean }) {
         ]
 
         return (
-            <footer className="h-full w-full overflow-hidden bg-muted px-5 py-4 text-foreground md:px-8">
-                <div className="mx-auto flex h-full max-w-7xl flex-col justify-center gap-4">
+            <footer className="flex min-h-(--fx-safe-h) w-full bg-muted px-5 py-4 text-foreground md:px-8">
+                <div className="mx-auto flex w-full max-w-7xl flex-col justify-center gap-4">
                     <div className="flex items-center gap-3 border-b border-foreground/20 pb-3">
                         <Emblem size={48} />
                         <Logo size={48} />

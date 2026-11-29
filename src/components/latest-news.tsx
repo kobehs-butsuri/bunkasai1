@@ -55,7 +55,7 @@ export default function LatestNews({ compact = false }: { compact?: boolean }) {
     )
 
     return (
-        <section className={`w-full max-w-7xl mx-auto ${compact ? "h-full overflow-hidden py-6 px-5 md:px-8" : "py-20 px-8"}`}>
+        <section className={`w-full max-w-7xl mx-auto ${compact ? "min-h-[calc(var(--fx-safe-h)-16rem)] py-6 px-5 md:px-8" : "py-20 px-8"}`}>
             <div className={compact ? "mb-5" : "mb-12"}>
                 <h2 className={`${compact ? "text-3xl mb-2" : "text-4xl mb-4"} font-bold tracking-tight text-balance`}>
                     ニュース

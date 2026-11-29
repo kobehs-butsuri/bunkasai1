@@ -92,7 +92,6 @@
         box-shadow: none !important;
         text-shadow: none !important;
         border-color: transparent !important;
-        color: #111 !important;
     }
     html {
         scrollbar-gutter: stable;
@@ -187,6 +186,7 @@
     position: fixed;
     inset: 0;
     z-index: 35;
+    overflow: hidden; /* 円が画面外にはみ出しても、ページがスクロールしないようにする */
     pointer-events: none;
 }
 

@@ -8,6 +8,7 @@ import { badgeIcons, badgeIconDuration } from "./badge-icons"
 
 interface CinematicTransitionProps {
   slidesRef: RefObject<Array<HTMLElement | null>>
+  tickerRef: RefObject<HTMLDivElement | null>
   heroVisualRef: RefObject<HTMLDivElement | null>
   onActiveSlideChange: (index: number) => void
 }
@@ -494,7 +495,11 @@ function computeGeometry() {
   const edgeCurvature = (2 * arcSagitta) / (halfChord * halfChord + arcSagitta * arcSagitta)
   const initialHeroEdge = 1 - (height - (width >= 768 ? 80 : 64)) / height
   const finalRadius = Math.min(0.17, aspect * 0.36)
-  const finalCircleCenterY = 0.735
+  const isMobile = width < 768
+  // モバイルでは円を下側に置く。円の中の文字(中心から下へ半径の約0.6倍まで)が下部ツールバー(64px)に
+  // かぶらない高さを中心にし、円の下端はツールバーの裏(画面外)にはみ出してよい。
+  const mobileCenterY = (64 + 8 + 0.6 * finalRadius * height) / height
+  const finalCircleCenterY = isMobile ? mobileCenterY : 0.735
   // 曲率κは κ = edgeCurvature * sinh(s) で表し、s を直線的に動かす。
   // こうすると κ=0(平ら)を滑らかに通過し、その後は半径が一定比率で縮むので、円が閉じる速さが偏らない。
   return {
@@ -510,7 +515,7 @@ function computeGeometry() {
   }
 }
 
-export default function CinematicTransition({ slidesRef, heroVisualRef, onActiveSlideChange }: CinematicTransitionProps) {
+export default function CinematicTransition({ slidesRef, tickerRef, heroVisualRef, onActiveSlideChange }: CinematicTransitionProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const railRef = useRef<HTMLDivElement>(null)
   const badgeRef = useRef<HTMLDivElement>(null)
@@ -527,8 +532,9 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
     const frameRoot = frameRef.current
     const captionRoot = captionRef.current
     const heroVisual = heroVisualRef.current
+    const tickerRoot = tickerRef.current
     const slides = slidesRef.current
-    if (!canvas || !railRoot || !badgeRoot || !cueRoot || !frameRoot || !captionRoot || !heroVisual || slides.length < 5 || slides.some((slide) => !slide)) return
+    if (!canvas || !railRoot || !badgeRoot || !cueRoot || !frameRoot || !captionRoot || !heroVisual || !tickerRoot || slides.length < 5 || slides.some((slide) => !slide)) return
 
     const slideElements = slides as HTMLElement[]
     const gl = canvas.getContext("webgl", {
@@ -644,8 +650,7 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
     let shaderTime = 0
     let disposed = false
     let isTransitioning = false
-    let wheelDelta = 0
-    let wheelDirection = 0
+    let wheelDelta = 0 // 端を越えたスクロール量(符号つき。正 = 下/次へ向かう方向)
     let touchStartX = 0
     let touchStartY = 0
     let touchConsumed = false
@@ -695,7 +700,7 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
 
     const labelMarkup = (name: string) => `<g data-label="${name}">
         <text data-num x="0" text-anchor="middle" font-weight="700" fill="#fff"></text>
-        <line data-rule stroke="#fff" stroke-opacity="0.7" stroke-width="1"/>
+        <line data-rule stroke="#fff" stroke-opacity="0.7" stroke-width="0"/>
         <text data-en x="0" text-anchor="middle" font-weight="600" fill="#fff"></text>
         <text data-jp x="0" text-anchor="middle" fill="#fff" fill-opacity="0.85"></text>
         <svg data-icon viewBox="0 0 48 48" fill="none" style="overflow:visible"></svg>
@@ -729,10 +734,39 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
       label.num.textContent = ""
       label.icon.innerHTML = badgeIcons[index]?.markup(accent) ?? ""
       label.en.textContent = badgeLabelsEn[index]?.toUpperCase() ?? ""
-      label.jp.textContent = slideLabelsJa[index] ?? ""
+      label.jp.textContent = ""
+    }
+
+    const slideStrip = slideElements[1].parentElement as HTMLElement
+    const slideWindow = slideStrip.parentElement as HTMLElement
+    const safe = { top: 40, height: 0 }
+    const faintAlpha = 0.3
+    const publishCirclePads = () => {
+      const width = window.innerWidth
+      const height = window.innerHeight
+      const radiusPx = geometry.finalRadius * height
+      let padBottom = 0
+      let padLeft = 0
+      if (width < 768) {
+        const circleTop = geometry.finalCircleCenterY * height + radiusPx
+        padBottom = Math.max(0, circleTop - 64 + 12)
+      } else {
+        padLeft = geometry.finalCircleX * width + radiusPx + 24
+      }
+      const windowHeight = slideWindow.clientHeight
+      const bottomInset = Math.max(40, padBottom)
+      safe.height = Math.max(0, windowHeight - safe.top - bottomInset)
+      slideWindow.style.setProperty("--fx-pad-left", `${padLeft.toFixed(0)}px`)
+      slideWindow.style.setProperty("--fx-safe-h", `${safe.height.toFixed(0)}px`)
+      const edgeBottom = safe.top + safe.height
+      const faint = `rgba(0,0,0,${faintAlpha})`
+      const mask = `linear-gradient(to bottom, ${faint} 0, ${faint} ${Math.max(0, safe.top - 40)}px, #000 ${safe.top}px, #000 ${edgeBottom}px, ${faint} ${edgeBottom + 16}px, ${faint} 100%)`
+      slideWindow.style.setProperty("mask-image", mask)
+      slideWindow.style.setProperty("-webkit-mask-image", mask)
     }
 
     const layoutBadge = () => {
+      publishCirclePads()
       const radius = geometry.finalRadius * window.innerHeight
       badgeAnchor.style.left = `${geometry.finalCircleX * 100}%`
       badgeAnchor.style.top = `${(1 - geometry.finalCircleCenterY) * 100}%`
@@ -740,7 +774,7 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
       badgeRings.forEach((ring) => ring.setAttribute("r", String(radius)))
       for (const label of [currentLabel, spareLabel]) {
         label.icon.setAttribute("x", String(-radius * 0.3))
-        label.icon.setAttribute("y", String(-radius * 0.62))
+        label.icon.setAttribute("y", String(-radius * 0.5))
         label.icon.setAttribute("width", String(radius * 0.6))
         label.icon.setAttribute("height", String(radius * 0.6))
         label.rule.setAttribute("x1", String(-radius * 0.14))
@@ -749,7 +783,7 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
         label.rule.setAttribute("y2", String(radius * 0.2))
         label.en.setAttribute("font-size", String(Math.max(9, radius * 0.075)))
         label.en.setAttribute("letter-spacing", String(radius * 0.02))
-        label.en.setAttribute("y", String(radius * 0.38))
+        label.en.setAttribute("y", String(radius * 0.3))
         label.jp.setAttribute("font-size", String(Math.max(10, radius * 0.088)))
         label.jp.setAttribute("y", String(radius * 0.55))
       }
@@ -1054,7 +1088,7 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
 
     // ---- 導入演出(読み込み時) ----
     // ヘッダーとヒーローの要素は SSR の時点から非表示にしてあり(page.tsx)、ここで一斉に・順序立てて見せる。
-    const introItems = Array.from(slideElements[0].querySelectorAll<HTMLElement>("[data-intro]"))
+    const introItems = [...Array.from(slideElements[0].querySelectorAll<HTMLElement>("[data-intro]")), ...Array.from(tickerRoot.querySelectorAll<HTMLElement>("[data-intro]"))]
     const introTargets = (kind: string) => introItems.filter((item) => item.dataset.intro === kind)
     let introTimeline: gsap.core.Timeline | null = null
     let introTimer = 0
@@ -1090,6 +1124,7 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
         .fromTo(introTargets("logo"), { opacity: 0, y: 30, filter: "blur(10px)" }, { opacity: 1, y: 0, filter: "blur(0px)", duration: 1.2, ease: "power3.out" }, 0.2)
         .fromTo(introTargets("date"), { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.9, ease: "power3.out" }, 0.55)
         .fromTo(introTargets("title"), { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.9, ease: "power3.out" }, 0.7)
+        .fromTo(introTargets("ticker"), { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.9, ease: "power3.out" }, 0.9)
         .fromTo(railRoot, { opacity: 0 }, { opacity: 1, duration: 0.9, ease: "power2.out" }, 0.9)
         .fromTo(cueRoot, { opacity: 0 }, { opacity: 1, duration: 0.9, ease: "power2.out" }, 1.3)
         // 主要な動きが落ち着いたら、残りの余韻を待たずに操作を受け付ける。
@@ -1128,8 +1163,9 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
 
     const updateSlides = (time: number) => {
       const swap = sineInOut((time - contentSwapStart) / (contentSwapEnd - contentSwapStart))
+      tickerRoot.style.opacity = String(1 - smoothstep(0, 0.18, time))
       slideElements[0].style.opacity = String(1 - swap)
-      slideElements[1].style.opacity = String(swap)
+      slideWindow.style.opacity = String(swap)
       const shrink = sineInOut((time - heroShrinkStart) / (1 - heroShrinkStart))
       badgeRoot.style.opacity = String(smoothstep(0.78, 1, time))
       // ピント送り: 出ていくヒーローはわずかに拡大しながらぼけ、入ってくる開催情報は少し沈んだ位置から
@@ -1167,6 +1203,10 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
       updateShape(clock.t)
       layoutBadge()
       resizeCanvas()
+      if (!isTransitioning) {
+        measureStrip()
+        view.pos = scrollTarget = clampScroll(view.pos)
+      }
     }
 
     const render = (timestamp: number) => {
@@ -1216,13 +1256,16 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
     const finishTransition = (index: number) => {
       activeSlideRef.current = index
       onActiveSlideChange(index)
+      slideWindow.style.opacity = index >= 1 ? "1" : "0"
+      tickerRoot.style.opacity = index === 0 ? "1" : "0"
       snapChrome(index)
       isTransitioning = false
       // 対象のスライドに着いたときだけ次のグリッチを予約する。それ以外では予約を取り消す。
       if (index === glitchConfig.slideIndex) scheduleGlitch()
       else window.clearTimeout(glitchTimer)
       wheelDelta = 0
-      wheelDirection = 0
+      gestureLocked = true
+      bindScroller(index)
       cooldownUntil = Date.now() + 220
     }
 
@@ -1253,6 +1296,99 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
       if (firstTransitionTarget === 1) fireRipples()
     }, undefined, transitionDuration * 0.84)
 
+    // ---- 開催情報〜フッターのスクロール(独自実装) ----
+    // 帯(slideStrip)全体を縦に動かす。位置 view.pos は帯の上端からの距離で、フォーカス中のスライドの
+    // 範囲 [rangeLo, rangeHi] の中だけ動かせる。ホイールは目標位置へ滑らかに追従し、タッチは指に追従して
+    // 離したあとに慣性で流れる。範囲の端を越えてさらに引くと、帯ごと(前後のスライドも)その方向へ少し
+    // 引っ張られ(ゴムひも)、離すと端へ戻る。端を越えた量が閾値に達したら前/次のスライドへ送る。
+    // 内容が収まる(範囲が0の)スライドは引っ張らず、軽いスクロールでそのまま送る。
+    const overscrollThreshold = 140 // ホイール: 範囲のあるスライドの端で送るのに要る量(px)
+    const touchOverscrollThreshold = 100
+    const shortThreshold = 56 // 範囲のないスライド
+    const maxPull = 36 // 引っ張られて見える最大量(px)
+    const tops: number[] = []
+    const heights: number[] = []
+    const view = { pos: 0 }
+    let scrollTarget = 0
+    let scrollVel = 0 // px/ms(慣性)
+    let scrollMode: "idle" | "wheel" | "drag" | "inertia" | "flip" = "idle"
+    let pull = 0
+    let overscrollLimit = shortThreshold
+    let lastOverscrollAt = 0
+    let touching = false
+    let touchLastY = 0
+    let touchSamples: Array<{ t: number; p: number }> = []
+    let lastWheelAt = 0
+    let gestureLocked = false // 送った直後の勢い(慣性)を無視する。操作が一度途切れると解ける。
+    let lastApplied = Number.NaN
+
+    const measureStrip = () => {
+      for (let i = 1; i < slideElements.length; i++) {
+        tops[i] = slideElements[i].offsetTop
+        heights[i] = slideElements[i].offsetHeight
+      }
+    }
+    const focusIndex = () => Math.max(1, activeSlideRef.current)
+    const rangeLo = () => tops[focusIndex()] ?? 0
+    // ヒーロー表示中(0)は動かさない。
+    const rangeMax = () => (activeSlideRef.current >= 1 ? Math.max(0, (heights[focusIndex()] ?? 0) - safe.height) : 0)
+    const rangeHi = () => rangeLo() + rangeMax()
+    const clampScroll = (value: number) => Math.min(rangeHi(), Math.max(rangeLo(), value))
+    const endOf = (index: number) => (tops[index] ?? 0) + Math.max(0, (heights[index] ?? 0) - safe.height)
+
+    const applyView = () => {
+      const y = safe.top - view.pos + pull
+      if (y === lastApplied) return
+      lastApplied = y
+      slideStrip.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0)`
+    }
+
+    const bindScroller = (index: number) => {
+      measureStrip()
+      view.pos = scrollTarget = index >= 1 ? clampScroll(view.pos) : tops[1] ?? 0
+      scrollVel = 0
+      scrollMode = "idle"
+      pull = 0
+      applyView()
+    }
+
+    const scrollTick = (_time: number, deltaTime: number) => {
+      const dt = Math.min(deltaTime, 50)
+      if (scrollMode === "wheel") {
+        scrollTarget = clampScroll(scrollTarget)
+        view.pos += (scrollTarget - view.pos) * (reducedMotion.matches ? 1 : 1 - Math.exp(-dt / 110))
+        if (Math.abs(scrollTarget - view.pos) < 0.3) {
+          view.pos = scrollTarget
+          scrollMode = "idle"
+        }
+      } else if (scrollMode === "inertia") {
+        view.pos += scrollVel * dt
+        scrollVel *= Math.exp(-dt / 320)
+        if (view.pos <= rangeLo() || view.pos >= rangeHi()) {
+          view.pos = clampScroll(view.pos)
+          scrollVel = 0
+        }
+        if (Math.abs(scrollVel) < 0.02) scrollMode = "idle"
+        scrollTarget = view.pos
+      }
+      // 端を越えた分は、操作が止まったら(指を離したら)なめらかに端へ戻す。
+      if (wheelDelta !== 0 && !touching && performance.now() - lastOverscrollAt > 90) {
+        wheelDelta *= Math.exp(-dt / 120)
+        if (Math.abs(wheelDelta) < 0.5) wheelDelta = 0
+      }
+      const pullTarget = reducedMotion.matches || rangeMax() <= 1 ? 0 : -Math.sign(wheelDelta) * Math.min(1, Math.abs(wheelDelta) / overscrollLimit) * maxPull
+      pull += (pullTarget - pull) * (1 - Math.exp(-dt / 50))
+      if (Math.abs(pull) < 0.05 && pullTarget === 0) pull = 0
+      applyView()
+    }
+    gsap.ticker.add(scrollTick)
+    // 内容の高さが変わったとき(フォント・地図の読み込みなど)に位置の範囲を取り直す。
+    const stripObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
+      measureStrip()
+      if (scrollMode !== "flip") view.pos = scrollTarget = activeSlideRef.current >= 1 ? clampScroll(view.pos) : tops[1] ?? 0
+    })
+    slideElements.slice(1).forEach((slide) => stripObserver?.observe(slide))
+
     const beginTransition = (direction: 1 | -1) => {
       if (isTransitioning || introActive || Date.now() < cooldownUntil) return
       const currentIndex = activeSlideRef.current
@@ -1261,12 +1397,14 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
 
       isTransitioning = true
       wheelDelta = 0
-      wheelDirection = 0
+      scrollMode = "idle"
       endGlitches()
+      gsap.killTweensOf(view)
+      measureStrip()
 
       if (reducedMotion.matches) {
-        gsap.set(slideElements[currentIndex], { clearProps: "opacity,transform" })
-        gsap.set(slideElements[nextIndex], { clearProps: "opacity,transform" })
+        if (currentIndex === 0) gsap.set(slideElements[0], { clearProps: "opacity,transform" })
+        if (nextIndex === 0) slideWindow.style.opacity = "0"
         finishTransition(nextIndex)
         return
       }
@@ -1290,21 +1428,17 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
         return
       }
 
-      const outgoing = slideElements[currentIndex]
-      const incoming = slideElements[nextIndex]
-      const directionSign = direction
-      gsap.set([outgoing, incoming], { clearProps: "transform" })
+      // 次へ進むときは次のスライドの先頭へ、前へ戻るときは前のスライドの末尾へ、帯ごと1画面分スクロールする。
       moveRail(nextIndex, 0.62)
       rollBadge(nextIndex, direction)
       playChrome(nextIndex)
-      gsap.timeline({
-        onComplete: () => {
-          gsap.set([outgoing, incoming], { clearProps: "transform" })
-          finishTransition(nextIndex)
-        },
+      scrollMode = "flip"
+      gsap.to(view, {
+        pos: direction > 0 ? tops[nextIndex] : endOf(nextIndex),
+        duration: 0.7,
+        ease: "power3.inOut",
+        onComplete: () => finishTransition(nextIndex),
       })
-        .to(outgoing, { opacity: 0, y: -directionSign * 24, duration: 0.62, ease: "power2.inOut" }, 0)
-        .fromTo(incoming, { opacity: 0, y: directionSign * 24 }, { opacity: 1, y: 0, duration: 0.62, ease: "power2.inOut" }, 0)
     }
 
     const isInsideHeader = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest("header"))
@@ -1312,16 +1446,39 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
     const onWheel = (event: WheelEvent) => {
       if (isInsideHeader(event.target) || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
       event.preventDefault()
-      if (isTransitioning || introActive || Date.now() < cooldownUntil) return
       const multiplier = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? window.innerHeight : 1
       const delta = event.deltaY * multiplier
       const direction = Math.sign(delta)
-      if (direction !== wheelDirection) {
+      // 150ms 以上あいたら新しい操作。送った直後の慣性はここまで無視する。
+      const now = performance.now()
+      if (now - lastWheelAt > 150) gestureLocked = false
+      lastWheelAt = now
+      if (isTransitioning || introActive || Date.now() < cooldownUntil || gestureLocked) return
+      const scrollable = rangeMax() > 1
+      overscrollLimit = scrollable ? overscrollThreshold : shortThreshold
+      let move = delta
+      // 端を越えて引っ張っている最中の逆向きの操作は、先に引っ張りを戻す(内側へは飛ばない)。
+      if (wheelDelta !== 0 && Math.sign(wheelDelta) !== direction) {
+        const after = wheelDelta + move
+        lastOverscrollAt = now
+        if (Math.sign(after) === Math.sign(wheelDelta)) {
+          wheelDelta = after
+          return
+        }
         wheelDelta = 0
-        wheelDirection = direction
+        move = after
       }
-      wheelDelta += delta
-      if (Math.abs(wheelDelta) >= 56) beginTransition(direction as 1 | -1)
+      // 端に着くまでは帯を動かし、端を越えた分だけを引っ張りとして数える。
+      if (scrollable && wheelDelta === 0 && move !== 0) {
+        const next = scrollTarget + move
+        scrollTarget = clampScroll(next)
+        scrollMode = "wheel"
+        move = next - scrollTarget
+        if (move === 0) return
+      }
+      wheelDelta += move
+      lastOverscrollAt = now
+      if (Math.abs(wheelDelta) >= overscrollLimit) beginTransition(Math.sign(wheelDelta) as 1 | -1)
     }
 
     const onTouchStart = (event: TouchEvent) => {
@@ -1329,7 +1486,13 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
       const touch = event.touches[0]
       touchStartX = touch.clientX
       touchStartY = touch.clientY
+      touchLastY = touch.clientY
       touchConsumed = false
+      touching = true
+      // 慣性で流れている最中に触れたら止める。
+      if (scrollMode === "inertia") scrollMode = "idle"
+      scrollTarget = view.pos
+      touchSamples = [{ t: performance.now(), p: view.pos }]
     }
 
     const onTouchMove = (event: TouchEvent) => {
@@ -1339,27 +1502,78 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
       const deltaY = touchStartY - touch.clientY
       if (Math.abs(deltaX) > Math.abs(deltaY) * 1.15) return
       event.preventDefault()
-      if (touchConsumed || isTransitioning || Date.now() < cooldownUntil || Math.abs(deltaY) < 56) return
-      touchConsumed = true
-      beginTransition(deltaY > 0 ? 1 : -1)
+      const stepY = touchLastY - touch.clientY
+      touchLastY = touch.clientY
+      if (isTransitioning || introActive || Date.now() < cooldownUntil) return
+      scrollMode = "drag"
+      const scrollable = rangeMax() > 1
+      let move = stepY
+      // 端を越えて引っ張っている最中は、指を戻した分だけ先に引っ張りを戻す。
+      if (wheelDelta !== 0) {
+        const after = wheelDelta + move
+        if (Math.sign(after) === Math.sign(wheelDelta)) {
+          wheelDelta = after
+          move = 0
+        } else {
+          // 端まで戻しきった。残りはふつうのスクロールになる。
+          wheelDelta = 0
+          move = after
+        }
+      }
+      if (move !== 0) {
+        const next = view.pos + move
+        const clamped = clampScroll(next)
+        view.pos = scrollTarget = clamped
+        if (next !== clamped) wheelDelta += next - clamped
+      }
+      const now = performance.now()
+      lastOverscrollAt = now
+      overscrollLimit = scrollable ? touchOverscrollThreshold : shortThreshold
+      touchSamples.push({ t: now, p: view.pos })
+      touchSamples = touchSamples.filter((sample) => now - sample.t < 120)
+      const direction = Math.sign(wheelDelta)
+      if (!touchConsumed && direction !== 0 && Math.abs(wheelDelta) >= overscrollLimit) {
+        touchConsumed = true
+        beginTransition(direction as 1 | -1)
+      }
     }
 
     const onTouchEnd = () => {
+      touching = false
       touchConsumed = false
+      lastOverscrollAt = performance.now()
+      if (scrollMode !== "drag") return
+      // 離す直前の速さで、そのまま流れる(慣性)。止まってから離したときは流さない。
+      const now = performance.now()
+      const first = touchSamples[0]
+      const last = touchSamples[touchSamples.length - 1]
+      const span = first && last ? last.t - first.t : 0
+      const velocity = span > 8 && now - last.t < 80 ? (last.p - first.p) / span : 0
+      if (wheelDelta === 0 && Math.abs(velocity) > 0.05 && rangeMax() > 1) {
+        scrollVel = Math.max(-3, Math.min(3, velocity))
+        scrollMode = "inertia"
+      } else {
+        scrollMode = "idle"
+      }
     }
 
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target
       if (target instanceof HTMLElement && target.closest("a,button,input,textarea,select,[contenteditable='true']")) return
-      if (["ArrowDown", "PageDown", " "].includes(event.key)) {
-        event.preventDefault()
-        beginTransition(1)
-      } else if (["ArrowUp", "PageUp"].includes(event.key)) {
-        event.preventDefault()
-        beginTransition(-1)
+      const direction = ["ArrowDown", "PageDown", " "].includes(event.key) ? 1 : ["ArrowUp", "PageUp"].includes(event.key) ? -1 : 0
+      if (!direction) return
+      event.preventDefault()
+      if (isTransitioning || introActive) return
+      if (rangeMax() > 1 && (direction > 0 ? scrollTarget < rangeHi() - 0.5 : scrollTarget > rangeLo() + 0.5)) {
+        const amount = event.key.startsWith("Arrow") ? 80 : safe.height * 0.85
+        scrollTarget = clampScroll(scrollTarget + direction * amount)
+        scrollMode = "wheel"
+        return
       }
+      beginTransition(direction as 1 | -1)
     }
 
+    bindScroller(activeSlideRef.current)
     window.addEventListener("wheel", onWheel, { passive: false })
     window.addEventListener("touchstart", onTouchStart, { passive: true })
     window.addEventListener("touchmove", onTouchMove, { passive: false })
@@ -1381,6 +1595,9 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
       window.clearTimeout(clusterTimer)
       window.removeEventListener("fx:glitch", onGlitchEvent)
       gsap.ticker.remove(glitchTick)
+      gsap.ticker.remove(scrollTick)
+      stripObserver?.disconnect()
+      slideStrip.style.transform = ""
       endGlitches()
       stopIcon()
       glitchDefs.remove()
@@ -1397,10 +1614,15 @@ export default function CinematicTransition({ slidesRef, heroVisualRef, onActive
       if (gl && program) gl.deleteProgram(program)
       if (gl && vertexShader) gl.deleteShader(vertexShader)
       if (gl && fragmentShader) gl.deleteShader(fragmentShader)
+      slideWindow.style.removeProperty("--fx-pad-bottom")
+      slideWindow.style.removeProperty("--fx-pad-left")
+      slideWindow.style.removeProperty("--fx-safe-h")
+      slideWindow.style.removeProperty("mask-image")
+      slideWindow.style.removeProperty("-webkit-mask-image")
       document.documentElement.style.overflow = previousHtmlOverflow
       document.body.style.overflow = previousBodyOverflow
     }
-  }, [heroVisualRef, onActiveSlideChange, slidesRef])
+  }, [heroVisualRef, onActiveSlideChange, slidesRef, tickerRef])
 
   return (
     <>

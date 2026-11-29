@@ -29,8 +29,8 @@ export function AccessBanner({ compact = false }: { compact?: boolean }) {
 
     if (compact) {
         return (
-            <section className="h-full w-full overflow-hidden bg-background px-5 py-4 md:px-10 md:py-6">
-                <div className="grid h-full grid-cols-1 gap-3 md:grid-cols-2 md:gap-10">
+            <section className="flex min-h-(--fx-safe-h) w-full bg-background px-5 py-4 md:px-10 md:py-6">
+                <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2 md:gap-10">
                     <div className="flex min-h-0 flex-col justify-center">
                         <h2 className="mb-3 text-3xl font-bold tracking-tight md:mb-5 md:text-4xl">
                             <Link href="/access" className="flex items-center">
@@ -42,7 +42,7 @@ export function AccessBanner({ compact = false }: { compact?: boolean }) {
                         </div>
                     </div>
                     <div className="flex min-h-0 items-center justify-center overflow-hidden">
-                        <div className="max-h-[30dvh] w-full overflow-hidden md:max-h-full">
+                        <div className="max-h-[40dvh] w-full overflow-hidden md:max-h-full">
                             <AccessMap />
                         </div>
                     </div>
