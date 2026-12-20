@@ -275,7 +275,7 @@ function MapContent() {
         const targetScale = Math.max(minScale, Math.min(
     								(containerRect.width * 0.28) / originalRoomWidth,
     								(containerRect.height * 0.28) / originalRoomHeight,
-    								baseScaleRef.current * 3
+    								baseScaleRef.current * 2.2
     							))
 
         const panelRect = centerForPanel ? detailPanelRef.current?.getBoundingClientRect() : undefined
@@ -743,15 +743,10 @@ function MapContent() {
             <div className="w-full px-4 py-3 bg-card border-b h-16 border-accent-light shrink-0 flex items-center gap-3">
                 <div className="flex-1 min-w-0"><MapSearch
                     onSelectRoom={handleSearchSelect}
-                    onRemoveSelect={() => {
-                        setPinnedRoomId(null)
-                        setPinnedRoomMapPosition(null)
-                        setSelectedRoomId(null)
-                        setShowPopup(false)
-                        clearUrlParams()
-                    }}
+                    onRemoveSelect={clearRoomSelection}
                     roomLabels={availableRoomLabels}
                     pinnedRoomId={pinnedRoomId}
+                    resetKey={searchResetKey}
                     exhibitions={nonePerformanceEvents}
                 /></div>
                 <div className="shrink-0">
