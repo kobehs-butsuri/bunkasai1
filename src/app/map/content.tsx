@@ -769,7 +769,7 @@ function MapContent() {
     const hoveredExhibitions  = hoveredRoomId  ? getExhibitionsByRoomId(hoveredRoomId)  : []
 
     return (
-        <div className="relative isolate w-full max-w-7xl mx-auto h-[calc(100dvh-100px)] md:h-[calc(100dvh-84px)] flex flex-col overflow-x-clip">
+        <div className="relative isolate w-full max-w-7xl mx-auto h-[calc(100dvh-100px)] md:h-[calc(100dvh-84px)] flex flex-col overflow-hidden">
             <div className="relative z-50 w-full px-4 py-3 bg-card border-b h-16 border-accent-light shrink-0 flex items-center gap-3">
                 <div className="flex-1 min-w-0"><MapSearch
                     onSelectRoom={handleSearchSelect}
@@ -955,9 +955,9 @@ function MapContent() {
 
             <div
                 ref={detailPanelRef}
-                className={`map-detail-panel fixed z-[70] bg-card shadow-2xl overflow-y-auto overscroll-contain transition-transform duration-300 ease-out
+                className={`map-detail-panel absolute z-[70] bg-card shadow-2xl overflow-y-auto overscroll-contain transition-transform duration-300 ease-out
                     left-0 right-0 bottom-0 h-[58dvh] max-h-[58dvh] rounded-t-2xl border-t border-accent-light
-                    md:left-auto md:top-16 md:bottom-0 md:h-[calc(100dvh-4rem)] md:max-h-none md:w-[min(24rem,40vw)] md:rounded-none md:rounded-l-2xl md:border-t-0 md:border-l
+                    md:left-auto md:top-16 md:bottom-0 md:h-[calc(100%-4rem)] md:max-h-none md:w-[min(24rem,40vw)] md:rounded-none md:rounded-l-2xl md:border-t-0 md:border-l
                     ${showPopup && selectedRoomId ? 'visible translate-y-0 md:translate-x-0' : 'translate-y-full md:translate-y-0 md:translate-x-full pointer-events-none'}`}
                 aria-hidden={!showPopup || !selectedRoomId}
                 onTouchStart={(e) => e.stopPropagation()}
