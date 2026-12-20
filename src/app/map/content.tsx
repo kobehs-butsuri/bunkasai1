@@ -161,18 +161,29 @@ function MapContent() {
         const mapWidth = mapOriginalWidth * currentScale
         const mapHeight = mapOriginalHeight * currentScale
 
-        const minX = containerRect.width / 2 - mapWidth
-        const maxX = containerRect.width / 2
-        const minY = containerRect.height / 2 - mapHeight
-        const maxY = containerRect.height / 2
-        const constrainedX = mapWidth <= containerRect.width
-            ? (containerRect.width - mapWidth) / 2
-            : Math.max(minX, Math.min(maxX, x))
-        const constrainedY = mapHeight <= containerRect.height
-            ? (containerRect.height - mapHeight) / 2
-            : Math.max(minY, Math.min(maxY, y))
+        // Calculate each axis independently. The available pan range eases
+        // toward zero as that map dimension approaches the viewport dimension.
+        const getAxisBounds = (containerSize: number, mapSize: number) => {
+            const overflow = Math.max(0, mapSize - containerSize)
+            const center = (containerSize - mapSize) / 2
+            const easingDistance = containerSize * 0.2
+            const easedPanRange = overflow === 0
+                ? 0
+                : (overflow / 2) * (overflow / (overflow + easingDistance))
 
-        return { x: constrainedX, y: constrainedY }
+            return {
+                min: center - easedPanRange,
+                max: center + easedPanRange,
+            }
+        }
+
+        const xBounds = getAxisBounds(containerRect.width, mapWidth)
+        const yBounds = getAxisBounds(containerRect.height, mapHeight)
+
+        return {
+            x: Math.max(xBounds.min, Math.min(xBounds.max, x)),
+            y: Math.max(yBounds.min, Math.min(yBounds.max, y)),
+        }
     }
 
     const zoomToRoomCached = useCallback(async (roomId: string) => {
