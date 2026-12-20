@@ -360,10 +360,19 @@ function MapContent() {
 
     const handleSearchSelect = useCallback((roomId: string) => {
         setPinnedRoomId(roomId)
+        const hasDetails = getExhibitionsByRoomId(roomId).length > 0
+
+        if (!hasDetails) {
+            setSelectedRoomId(null)
+            setShowPopup(false)
+            pinRoomWithoutOpeningDetails(roomId)
+            return
+        }
+
         setSelectedRoomId(roomId)
         setShowPopup(true)
         zoomToRoomCached(roomId, true)
-    }, [zoomToRoomCached])
+    }, [getExhibitionsByRoomId, pinRoomWithoutOpeningDetails, zoomToRoomCached])
 
     const clearUrlParams = useCallback(() => {
         if (typeof window !== 'undefined') {
