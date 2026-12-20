@@ -161,14 +161,16 @@ function MapContent() {
         const mapWidth = mapOriginalWidth * currentScale
         const mapHeight = mapOriginalHeight * currentScale
 
-        const edgeMargin = 24
+        const minX = containerRect.width / 2 - mapWidth
+        const maxX = containerRect.width / 2
+        const minY = containerRect.height / 2 - mapHeight
+        const maxY = containerRect.height / 2
         const constrainedX = mapWidth <= containerRect.width
             ? (containerRect.width - mapWidth) / 2
-            : Math.max(containerRect.width - mapWidth + edgeMargin, Math.min(edgeMargin, x))
-        const minY = containerRect.height / 2 - mapHeight
+            : Math.max(minX, Math.min(maxX, x))
         const constrainedY = mapHeight <= containerRect.height
             ? (containerRect.height - mapHeight) / 2
-            : Math.max(minY, Math.min(edgeMargin, y))
+            : Math.max(minY, Math.min(maxY, y))
 
         return { x: constrainedX, y: constrainedY }
     }
@@ -420,17 +422,17 @@ function MapContent() {
             const MARGIN_X = containerRect.width * MARGIN_RATIO_X
             const MARGIN_Y = containerRect.height * MARGIN_RATIO_Y
 
-            const left = MARGIN_X
-            const top = MARGIN_Y
-            const bottom = -newMapHeight + containerRect.height / 2
-            const right = -newMapWidth + containerRect.width - MARGIN_X
+            const left = containerRect.width / 2
+            const top = containerRect.height / 2
+            const bottom = containerRect.height / 2 - newMapHeight
+            const right = containerRect.width / 2 - newMapWidth
 
-            const constrainedX = activeLayer === 6 ? (containerRect.width - newMapWidth) / 2 : (newMapWidth > containerRect.width - MARGIN_X * 2
+            const constrainedX = activeLayer === 6 ? (containerRect.width - newMapWidth) / 2 : (newMapWidth > containerRect.width
                 ? Math.max(right, Math.min(left, newX))
-                : newX)
-            const constrainedY = activeLayer === 6 ? (containerRect.height - newMapHeight) / 2 : (newMapHeight > containerRect.height - MARGIN_Y * 2
+                : (containerRect.width - newMapWidth) / 2)
+            const constrainedY = activeLayer === 6 ? (containerRect.height - newMapHeight) / 2 : (newMapHeight > containerRect.height
                 ? Math.max(bottom, Math.min(top, newY))
-                : newY)
+                : (containerRect.height - newMapHeight) / 2)
 
             updateBaseScale(newBaseScale)
             updateScale(newScale)
