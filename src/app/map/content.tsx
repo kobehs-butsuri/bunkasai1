@@ -63,10 +63,12 @@ function MapContent() {
     const [activeLayer, setActiveLayer] = useState(5)
     const [floorSlideOffset, setFloorSlideOffset] = useState(0)
     const [floorSlideReady, setFloorSlideReady] = useState(false)
-    // Keep floor previews hidden while a room detail panel is open.
-    // Their existing transform transitions animate both hiding and restoring.
-    const showTopPreview = !(showPopup && selectedRoomId)
-    const showBottomPreview = !(showPopup && selectedRoomId)
+    const [showTopPreviewByViewport, setShowTopPreview] = useState(true)
+    const [showBottomPreviewByViewport, setShowBottomPreview] = useState(true)
+    // A detail panel temporarily hides previews without changing their
+    // viewport/zoom eligibility, so closing it restores the correct state.
+    const showTopPreview = showTopPreviewByViewport && !(showPopup && selectedRoomId)
+    const showBottomPreview = showBottomPreviewByViewport && !(showPopup && selectedRoomId)
     const [isZoomSnapping, setIsZoomSnapping] = useState(false)
     const [is3DTransitioning, setIs3DTransitioning] = useState(false)
     const zoomSnapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
