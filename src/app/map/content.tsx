@@ -446,13 +446,20 @@ function MapContent() {
             const newMapWidth = mapOriginalWidth * newScale
             const newMapHeight = mapOriginalHeight * newScale
 
-            const newX = (containerRect.width - newMapWidth) / 2
-            const newY = (containerRect.height - newMapHeight) / 2
+            const panelRect = showPopup ? detailPanelRef.current?.getBoundingClientRect() : undefined
+            const visibleCenterX = panelRect && !isMobile
+                ? (panelRect.left - containerRect.left) / 2
+                : containerRect.width / 2
+            const visibleCenterY = panelRect && isMobile
+                ? (panelRect.top - containerRect.top) / 2
+                : containerRect.height / 2
+            const newX = visibleCenterX - newMapWidth / 2
+            const newY = visibleCenterY - newMapHeight / 2
 
-            const left = containerRect.width / 2
-            const top = containerRect.height / 2
-            const bottom = containerRect.height / 2 - newMapHeight
-            const right = containerRect.width / 2 - newMapWidth
+            const left = visibleCenterX
+            const top = visibleCenterY
+            const bottom = visibleCenterY - newMapHeight
+            const right = visibleCenterX - newMapWidth
 
             const constrainedX = activeLayer === 5 ? (containerRect.width - newMapWidth) / 2 : (newMapWidth > containerRect.width
                 ? Math.max(right, Math.min(left, newX))
@@ -487,7 +494,19 @@ function MapContent() {
     			setPinnedRoomMapPosition(pinMapPosition)
 			}
         }
-    }, [isInitialized, isScreenModeChanged])
+    }, [isInitialized, isScreenModeChanged, activeLayer, pinnedRoomId, initialRoomId, showPopup, isMobile])
+
+    // dvh changes as mobile browser chrome expands/collapses. Recalculate map
+    // fitting whenever that changes the actual map viewport dimensions.
+    useEffect(() => {
+        const container = containerRef.current
+        if (!container || typeof ResizeObserver === "undefined") return
+        const observer = new ResizeObserver(() => {
+            if (isInitialized) setIsScreenModeChanged(true)
+        })
+        observer.observe(container)
+        return () => observer.disconnect()
+    }, [isInitialized])
 
     useEffect(() => {
         if (activeLayer < 0 || activeLayer > 4 || !containerRef.current || !mapRef.current) {
