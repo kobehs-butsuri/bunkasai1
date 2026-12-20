@@ -61,6 +61,7 @@ function MapContent() {
 
     const [activeLayer, setActiveLayer] = useState(6)
     const [floorSlideOffset, setFloorSlideOffset] = useState(0)
+    const [floorSlideReady, setFloorSlideReady] = useState(false)
 
     const nonePerformanceEvents = useMemo(() => {
         return [
@@ -94,9 +95,14 @@ function MapContent() {
         clearUrlParams()
         if (layer !== activeLayer && layer >= 0 && layer <= 5) {
             const direction = activeLayer === 6 ? (layer >= 3 ? 1 : -1) : (layer > activeLayer ? 1 : -1)
+            setFloorSlideReady(false)
             setFloorSlideOffset(direction * 28)
-            requestAnimationFrame(() => requestAnimationFrame(() => setFloorSlideOffset(0)))
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                setFloorSlideReady(true)
+                setFloorSlideOffset(0)
+            }))
         } else {
+            setFloorSlideReady(false)
             setFloorSlideOffset(0)
         }
         setActiveLayer(layer)
@@ -797,7 +803,7 @@ function MapContent() {
                 >
                     <div
                         className="relative w-fit h-fit"
-                        style={{ transform: `translateY(${floorSlideOffset}px)`, transition: "transform 260ms ease-out" }}
+                        style={{ transform: `translateY(${floorSlideOffset}px)`, transition: floorSlideReady ? "transform 260ms ease-out" : "none" }}
                     >
                         {activeLayer === 6 ? (
                             <div className="relative w-fit h-fit">
