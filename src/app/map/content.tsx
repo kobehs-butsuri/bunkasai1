@@ -499,7 +499,7 @@ function MapContent() {
                 }]
             })
             const fourth = labels.find(label => label.layer === 4)
-            if (fourth) labels.push({ ...fourth, label: "別館4F", y: fourth.y + 30 / currentScale, layer: 5 })
+            if (fourth) labels.push({ ...fourth, label: "別館4F", x: fourth.x + 86 / currentScale, layer: 5 })
             floorLabelsRef.current = labels
             setFloorLabels(labels)
         }
@@ -578,7 +578,7 @@ function MapContent() {
             if (activeLayer === 6 && newScale / bs > 1.35) {
                 const nearest = floorLabelsRef.current.map(label => ({
                     ...label,
-                    distance: Math.hypot(pos.x + label.x * newScale - mouseX, pos.y + label.y * newScale - mouseY),
+                    distance: Math.hypot(constrained.x + label.x * newScale - mouseX, constrained.y + label.y * newScale - mouseY),
                 })).sort((a, b) => a.distance - b.distance)[0]
                 if (nearest) selectFloor(nearest.layer)
             }
@@ -642,6 +642,13 @@ function MapContent() {
     }
 
     const handleMouseUp = (e: React.MouseEvent) => {
+        if (hasMoved && activeLayer !== 6) {
+            const deltaY = e.clientY - touchStartPos.y
+            if (Math.abs(deltaY) > (containerRef.current?.clientHeight || 600) * 0.22) {
+                const nextLayer = Math.max(0, Math.min(5, activeLayer + (deltaY < 0 ? 1 : -1)))
+                if (nextLayer !== activeLayer) selectFloor(nextLayer)
+            }
+        }
         if (!hasMoved) {
             let element: Element | null = document.elementFromPoint(e.clientX, e.clientY)
             while (element && element !== containerRef.current) {
@@ -962,7 +969,7 @@ function MapContent() {
 
                 {activeLayer >= 0 && activeLayer <= 5 && scale / Math.max(baseScale, 0.001) < 2.4 && (
                     <>
-                        {activeLayer < 4 && (
+                        {activeLayer < 5 && (
                             <button type="button" onClick={() => selectFloor(activeLayer + 1)}
                                 className="absolute inset-x-0 top-0 z-20 h-16 overflow-hidden border-b border-foreground/10 bg-background/10 opacity-30"
                                 aria-label="上の階へ">
