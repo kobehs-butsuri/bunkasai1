@@ -803,6 +803,8 @@ function MapContent() {
                 }}
                 style={{
                     touchAction: 'none',
+                    flex: isMobile && showPopup && selectedRoomId ? "0 0 calc(100% - 58dvh)" : "1 1 0%",
+                    width: !isMobile && showPopup && selectedRoomId ? "calc(100% - min(24rem, 40vw))" : "100%",
                     cursor: !isMobile && hoveredRoomId && hoveredExhibitions.length > 0 ? "pointer" : (isDragging ? 'grabbing' : 'default'),
                 }}
             >
