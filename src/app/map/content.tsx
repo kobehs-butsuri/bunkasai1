@@ -274,7 +274,7 @@ function MapContent() {
     								baseScaleRef.current * 3
     							))
 
-        const panelRect = detailPanelRef.current?.getBoundingClientRect()
+        const panelRect = showPopup ? detailPanelRef.current?.getBoundingClientRect() : undefined
         const targetCenterX = panelRect && !isMobile ? (panelRect.left - containerRect.left) / 2 : containerRect.width / 2
         const targetCenterY = panelRect && isMobile ? (panelRect.top - containerRect.top) / 2 : containerRect.height / 2
         const newX = targetCenterX - pinMapX * targetScale
@@ -311,7 +311,7 @@ function MapContent() {
                 mapRef.current.style.transition = ''
             }
         }, 500)
-    }, [roomLayerCache, activeLayer, isMobile])
+    }, [roomLayerCache, activeLayer, isMobile, showPopup])
 
     const handleSearchSelect = useCallback((roomId: string) => {
         setPinnedRoomId(roomId)
@@ -1040,7 +1040,10 @@ function MapContent() {
                     md:left-auto md:top-0 md:bottom-0 md:right-0 md:max-h-none md:h-full md:w-[min(24rem,40%)] md:rounded-none md:rounded-l-2xl md:border-t-0 md:border-l
                     ${showPopup && selectedExhibitions.length > 0 ? 'translate-y-0 md:translate-x-0' : 'translate-y-full md:translate-y-0 md:translate-x-full pointer-events-none'}`}
                 aria-hidden={!showPopup || selectedExhibitions.length === 0}
+                onTouchStart={(e) => e.stopPropagation()}
+                onTouchMove={(e) => e.stopPropagation()}
                 onTouchEnd={(e) => e.stopPropagation()}
+                onWheel={(e) => e.stopPropagation()}
             >
                 {selectedExhibitions.length > 0 && (
                     <div className="p-5 md:p-6">
