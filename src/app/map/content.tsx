@@ -60,10 +60,7 @@ function MapContent() {
     const [isScreenModeChanged, setIsScreenModeChanged] = useState(false)
 
     const [activeLayer, setActiveLayer] = useState(6)
-    const [floorLabels, setFloorLabels] = useState<{ layer: number; label: string; x: number; y: number }[]>([])
-    const floorLabelsRef = useRef<typeof floorLabels>([])
-    const touchVelocity = useRef({ x: 0, y: 0 })
-    const lastTouchSample = useRef<{ x: number; y: number; time: number } | null>(null)
+    const [floorSlideOffset, setFloorSlideOffset] = useState(0)
 
     const nonePerformanceEvents = useMemo(() => {
         return [
@@ -95,6 +92,12 @@ function MapContent() {
         setPinnedRoomId(null)
         setPinnedRoomMapPosition(null)
         clearUrlParams()
+        if (layer !== activeLayer && layer >= 0 && layer <= 5 && activeLayer >= 0 && activeLayer <= 5) {
+            setFloorSlideOffset(layer > activeLayer ? 28 : -28)
+            requestAnimationFrame(() => requestAnimationFrame(() => setFloorSlideOffset(0)))
+        } else {
+            setFloorSlideOffset(0)
+        }
         setActiveLayer(layer)
         setIsScreenModeChanged(true)
     }
@@ -326,10 +329,9 @@ function MapContent() {
         if (containerRect.width === 0 || containerRect.height === 0) return
 
         if (!isInitialized) {
-            const targetElement = document.getElementById("_3D")
+            const targetElement = null
 
             if (!targetElement) {
-                console.warn("Target element honkan_G not found, using full map")
                 const MARGIN_RATIO_X = 0.1
                 const MARGIN_RATIO_Y = 0.15
                 const effectiveWidth = containerRect.width * (1 - MARGIN_RATIO_X * 2)
@@ -337,7 +339,7 @@ function MapContent() {
 
                 const scaleX = effectiveWidth / mapRect.width
                 const scaleY = effectiveHeight / mapRect.height
-                const newScale = Math.max(scaleX, scaleY)
+                const newScale = Math.min(scaleX, scaleY)
 
                 updateBaseScale(newScale)
 
@@ -412,23 +414,11 @@ function MapContent() {
 
             const newScale = newBaseScale * currentZoomRatio
 
-            const oldContainerCenterX = containerRect.width / 2
-            const oldContainerCenterY = containerRect.height / 2
-
-            const oldMapCenterX = positionRef.current.x + (mapRect.width / 2)
-            const oldMapCenterY = positionRef.current.y + (mapRect.height / 2)
-
-            const relativeCenterX = oldMapCenterX - oldContainerCenterX
-            const relativeCenterY = oldMapCenterY - oldContainerCenterY
-
             const newMapWidth = mapOriginalWidth * newScale
             const newMapHeight = mapOriginalHeight * newScale
 
-            const newMapCenterX = oldContainerCenterX + relativeCenterX
-            const newMapCenterY = oldContainerCenterY + relativeCenterY
-
-            const newX = newMapCenterX - newMapWidth / 2
-            const newY = newMapCenterY - newMapHeight / 2
+            const newX = (containerRect.width - newMapWidth) / 2
+            const newY = (containerRect.height - newMapHeight) / 2
 
             const MARGIN_X = containerRect.width * MARGIN_RATIO_X
             const MARGIN_Y = containerRect.height * MARGIN_RATIO_Y
@@ -468,46 +458,6 @@ function MapContent() {
 			}
         }
     }, [isInitialized, isScreenModeChanged])
-
-    useEffect(() => {
-        const mapElement = mapRef.current
-        if (activeLayer !== 6 || !mapElement) {
-            setFloorLabels([])
-            floorLabelsRef.current = []
-            return
-        }
-        const updateLabels = () => {
-            const map = mapElement
-            const mapRect = map.getBoundingClientRect()
-            const currentScale = scaleRef.current || 1
-            const floors = [
-                { id: "honkan_G", layer: 0, label: "0F" },
-                { id: "honkan_1", layer: 1, label: "1F" },
-                { id: "honkan_2", layer: 2, label: "2F" },
-                { id: "honkan_3", layer: 3, label: "3F" },
-                { id: "honkan_4", layer: 4, label: "4F" },
-            ]
-            const labels = floors.flatMap(floor => {
-                const group = document.getElementById(floor.id)
-                if (!group) return []
-                const rect = group.getBoundingClientRect()
-                return [{
-                    layer: floor.layer,
-                    label: floor.label,
-                    x: (rect.left + rect.width / 2 - mapRect.left) / currentScale,
-                    y: (rect.top - mapRect.top + Math.min(42, rect.height * 0.12)) / currentScale,
-                }]
-            })
-            const fourth = labels.find(label => label.layer === 4)
-            if (fourth) labels.push({ ...fourth, label: "別館4F", x: fourth.x + 86 / currentScale, layer: 5 })
-            floorLabelsRef.current = labels
-            setFloorLabels(labels)
-        }
-        updateLabels()
-        const observer = new ResizeObserver(updateLabels)
-        observer.observe(mapElement)
-        return () => observer.disconnect()
-    }, [activeLayer, isInitialized, scale])
 
     useEffect(() => {
         const handleGlobalMouseUp = () => {
@@ -575,15 +525,7 @@ function MapContent() {
 
             updateScale(newScale)
             updatePosition(constrained)
-            if (activeLayer === 6 && newScale / bs > 1.35) {
-                const nearest = floorLabelsRef.current.map(label => ({
-                    ...label,
-                    distance: Math.hypot(constrained.x + label.x * newScale - mouseX, constrained.y + label.y * newScale - mouseY),
-                })).sort((a, b) => a.distance - b.distance)[0]
-                if (nearest && nearest.distance < Math.min(rect.width, rect.height) * 0.35) {
-                    selectFloor(nearest.layer)
-                }
-            }
+
         }
 
         container.addEventListener('wheel', handleWheel, { passive: false })
@@ -591,7 +533,7 @@ function MapContent() {
         return () => {
             container.removeEventListener('wheel', handleWheel)
         }
-    }, [activeLayer])
+    }, [])
 
     const handleMouseDown = (e: React.MouseEvent) => {
         e.preventDefault()
@@ -644,13 +586,6 @@ function MapContent() {
     }
 
     const handleMouseUp = (e: React.MouseEvent) => {
-        if (hasMoved && activeLayer !== 6) {
-            const deltaY = e.clientY - touchStartPos.y
-            if (Math.abs(deltaY) > (containerRef.current?.clientHeight || 600) * 0.22) {
-                const nextLayer = Math.max(0, Math.min(5, activeLayer + (deltaY < 0 ? 1 : -1)))
-                if (nextLayer !== activeLayer) selectFloor(nextLayer)
-            }
-        }
         if (!hasMoved) {
             let element: Element | null = document.elementFromPoint(e.clientX, e.clientY)
             while (element && element !== containerRef.current) {
@@ -690,9 +625,6 @@ function MapContent() {
                 setIsDragging(false)
                 setHasMoved(false)
                 setPossibleToDrag(true)
-                touchVelocity.current = { x: 0, y: 0 }
-                lastTouchSample.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, time: Date.now() }
-
                 if (e.touches.length === 1) return
 
                 const touch1 = e.touches[0]
@@ -757,15 +689,6 @@ function MapContent() {
                 setIsDragging(true)
                 updateScale(newScale)
                 updatePosition(constrained)
-                if (activeLayer === 6 && newScale / baseScaleRef.current > 1.35) {
-                    const nearest = floorLabelsRef.current.map(label => ({
-                        ...label,
-                        distance: Math.hypot(positionRef.current.x + label.x * newScale - avgCenterX, positionRef.current.y + label.y * newScale - avgCenterY),
-                    })).sort((a, b) => a.distance - b.distance)[0]
-                    if (nearest && nearest.distance < Math.min(container.clientWidth, container.clientHeight) * 0.35) {
-                        selectFloor(nearest.layer)
-                    }
-                }
                 e.preventDefault();
             } else if (e.touches.length === 1 && (dragStart.x !== 0 || dragStart.y !== 0 || isDragging)) {
                 const moveDistance = Math.hypot(
@@ -781,16 +704,6 @@ function MapContent() {
 
                     const constrained = constrainPosition(newX, newY)
                     updatePosition(constrained)
-                    const now = Date.now()
-                    const previous = lastTouchSample.current
-                    if (previous) {
-                        const elapsed = Math.max(1, now - previous.time)
-                        touchVelocity.current = {
-                            x: (e.touches[0].clientX - previous.x) / elapsed,
-                            y: (e.touches[0].clientY - previous.y) / elapsed,
-                        }
-                    }
-                    lastTouchSample.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, time: now }
                 }
             }
         }
@@ -822,13 +735,6 @@ function MapContent() {
             }
 
             if (e.touches.length === 0) {
-                if (hasMoved && activeLayer !== 6) {
-                    const deltaY = e.changedTouches[0].clientY - touchStartPos.y
-                    if (Math.abs(deltaY) > (container.clientHeight || 600) * 0.22) {
-                        const nextLayer = Math.max(0, Math.min(5, activeLayer + (deltaY < 0 ? 1 : -1)))
-                        if (nextLayer !== activeLayer) selectFloor(nextLayer)
-                    }
-                }
                 if (!hasMoved && possibleToDrag) {
                     const touch = e.changedTouches[0]
                     let current: Element | null = document.elementFromPoint(touch.clientX, touch.clientY)
@@ -846,19 +752,6 @@ function MapContent() {
                 setHasMoved(false)
                 setDragStart({ x: 0, y: 0 })
                 setPossibleToDrag(false)
-                lastTouchSample.current = null
-                if (hasMoved && activeLayer !== 6) {
-                    let vx = touchVelocity.current.x * 16
-                    let vy = touchVelocity.current.y * 16
-                    const coast = () => {
-                        vx *= 0.9
-                        vy *= 0.9
-                        if (Math.abs(vx) + Math.abs(vy) < 0.8) return
-                        updatePosition(constrainPosition(positionRef.current.x + vx, positionRef.current.y + vy))
-                        requestAnimationFrame(coast)
-                    }
-                    requestAnimationFrame(coast)
-                }
             }
         }
 
@@ -941,14 +834,38 @@ function MapContent() {
                         opacity: isLoadingCache ? 0.3 : 1,
                     }}
                 >
-                    <div className={activeLayer === 6 ? "opacity-[0.32]" : ""}><MapSVG layer={activeLayer} /></div>
-                    {activeLayer === 6 && floorLabels.map(label => (
-                        <button key={label.label} type="button" onClick={() => selectFloor(label.layer)}
-                            className="absolute z-30 -translate-x-1/2 -translate-y-1/2 rounded-md border border-foreground/30 bg-background/90 px-3 py-1.5 text-base font-bold text-foreground shadow-lg whitespace-nowrap"
-                            style={{ left: label.x, top: label.y, transform: `translate(-50%, -50%) scale(${1 / scale})`, transformOrigin: "center" }}>
-                            {label.label}
-                        </button>
-                    ))}
+                    <div
+                        className="relative w-fit h-fit"
+                        style={{ transform: `translateY(${floorSlideOffset}px)`, transition: "transform 260ms ease-out" }}
+                    >
+                        {activeLayer === 6 ? (
+                            <div className="relative w-fit h-fit">
+                                <div className="opacity-[0.18]" style={{ transform: "skewX(-10deg)", transformOrigin: "center" }}><MapSVG layer={0} /></div>
+                                {[1, 2, 3, 4, 5].map((layer) => (
+                                    <div key={layer} className="absolute inset-0 opacity-[0.18]"
+                                        style={{ transform: `translateY(${-layer * 34}px) skewX(-10deg)`, transformOrigin: "center center" }}>
+                                        <MapSVG layer={layer} />
+                                    </div>
+                                ))}
+                                {[0, 1, 2, 3, 4].map((layer) => (
+                                    <button key={layer} type="button" onClick={() => selectFloor(layer)}
+                                        className="absolute z-30 -translate-x-1/2 rounded-md border border-foreground/30 bg-background/95 px-3 py-1.5 text-base font-bold text-foreground shadow-lg whitespace-nowrap"
+                                        style={{ left: "50%", top: `${8 - layer * 34}px`, transform: `translate(-50%, -50%) scale(${1 / scale})` }}>
+                                        {layer}F
+                                    </button>
+                                ))}
+                                <button type="button" onClick={() => selectFloor(5)}
+                                    className="absolute z-30 rounded-md border border-foreground/30 bg-background/95 px-3 py-1.5 text-base font-bold text-foreground shadow-lg whitespace-nowrap"
+                                    style={{ left: "68%", top: `${8 - 4 * 34}px`, transform: `translate(-50%, -50%) scale(${1 / scale})` }}>
+                                    別館4F
+                                </button>
+                            </div>
+                        ) : (
+                            <div style={{ transform: activeLayer >= 0 && activeLayer <= 5 ? "skewX(-10deg)" : "none", transformOrigin: "center center" }}>
+                                <MapSVG layer={activeLayer} />
+                            </div>
+                        )}
+                    </div>
 
                     {pinnedRoomId && pinnedRoomMapPosition && (
                         <div
@@ -974,15 +891,15 @@ function MapContent() {
                 {activeLayer >= 0 && activeLayer <= 5 && scale / Math.max(baseScale, 0.001) < 2.4 && (
                     <div className="absolute inset-0 z-20 overflow-hidden pointer-events-none">
                         {activeLayer < 5 && (
-                            <div className="absolute inset-x-0 top-0 h-16 overflow-hidden opacity-20">
-                                <div className="absolute w-fit h-fit" style={{ transform: `translate(${position.x}px, ${position.y}px) scale(${scale})`, transformOrigin: "0 0" }}>
+                            <div className="absolute inset-x-0 top-0 h-16 overflow-hidden opacity-20 flex justify-center">
+                                <div className="w-56 h-28" style={{ transform: "translateY(-40px) skewX(-10deg)", transformOrigin: "center" }}>
                                     <MapSVG layer={activeLayer + 1} />
                                 </div>
                             </div>
                         )}
                         {activeLayer > 0 && (
-                            <div className="absolute inset-x-0 bottom-0 h-16 overflow-hidden opacity-20">
-                                <div className="absolute w-fit h-fit" style={{ transform: `translate(${position.x}px, ${position.y}px) scale(${scale})`, transformOrigin: "0 0" }}>
+                            <div className="absolute inset-x-0 bottom-0 h-16 overflow-hidden opacity-20 flex justify-center">
+                                <div className="w-56 h-28" style={{ transform: "translateY(40px) skewX(-10deg)", transformOrigin: "center" }}>
                                     <MapSVG layer={activeLayer - 1} />
                                 </div>
                             </div>
