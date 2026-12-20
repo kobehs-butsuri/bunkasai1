@@ -204,7 +204,7 @@ export function MapSearch({
                         setQuery(e.target.value)
                         setIsOpen(true)
                     }}
-                    className="w-full pl-10 pr-10 py-2 border-0 border-b border-accent-light rounded-none bg-transparent focus-visible:outline-none focus-visible:ring-0"
+                    className="map-search-input w-full pl-10 pr-10 py-2 border-0 border-b border-accent-light rounded-none bg-transparent focus-visible:outline-none focus-visible:ring-0"
                 />
                 {query && (
                     <Button
@@ -223,7 +223,7 @@ export function MapSearch({
             </div>
 
             {isOpen && (results.length > 0 || linkResults.length > 0) && (
-                <div ref={dropdownRef} className="absolute w-full bg-card border border-accent-light mt-2 rounded-md shadow-lg z-50">
+                <div ref={dropdownRef} className="map-search-dropdown absolute w-full bg-card border border-accent-light mt-2 rounded-md shadow-lg z-50">
 
                     {results.slice(0, 10).map(result => (
                         <button
