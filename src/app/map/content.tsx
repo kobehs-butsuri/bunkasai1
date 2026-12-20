@@ -320,7 +320,7 @@ function MapContent() {
         setSelectedRoomId(roomId)
         setShowPopup(true)
         zoomToRoomCached(roomId, true)
-    }, [zoomToRoomCached, nonePerformanceEvents])
+    }, [zoomToRoomCached])
 
     const clearUrlParams = useCallback(() => {
         if (typeof window !== 'undefined') {
