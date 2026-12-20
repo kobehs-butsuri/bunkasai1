@@ -135,6 +135,8 @@ function MapContent() {
     }
 
     const selectFloor = (layer: number) => {
+        zoomRequestRef.current++
+        setSearchResetKey(key => key + 1)
         setPinnedRoomId(null)
         setPinnedRoomMapPosition(null)
         setSelectedRoomId(null)
@@ -241,7 +243,7 @@ function MapContent() {
                     if (element) {
                         clearInterval(checkInterval)
                         resolve(element)
-                    } else if (Date.now() - startTime > timeout) {
+                    } else if (requestId !== zoomRequestRef.current || Date.now() - startTime > timeout) {
                         clearInterval(checkInterval)
                         resolve(null)
                     }
@@ -717,6 +719,7 @@ function MapContent() {
         }
         const handleTouchEnd = (e: TouchEvent) => {
             const g=touchGestureRef.current
+            if (e.type === "touchcancel") { g.mode="idle"; g.moved=false; setIsDragging(false); return }
             if(e.touches.length===1){
                 const t=e.touches[0];g.mode="pan";g.startX=t.clientX;g.startY=t.clientY
                 g.originX=positionRef.current.x;g.originY=positionRef.current.y;g.moved=true
