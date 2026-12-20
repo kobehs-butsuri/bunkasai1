@@ -74,6 +74,8 @@ function MapContent() {
     const pinchHadEffectiveZoomRef = useRef(false)
     const lastTouchAtRef = useRef(0)
     const zoomRequestRef = useRef(0)
+    const pinAnimationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const pinAnimationActiveRef = useRef(false)
     const touchGestureRef = useRef({ mode: "idle" as "idle" | "pan" | "pinch", startX: 0, startY: 0, originX: 0, originY: 0, moved: false, initialScale: 1, initialX: 0, initialY: 0, initialDistance: 0, initialCenterX: 0, initialCenterY: 0 })
 
     const nonePerformanceEvents = useMemo(() => {
@@ -202,8 +204,17 @@ function MapContent() {
         }
     }
 
+    const cancelPinAnimation = useCallback(() => {
+        zoomRequestRef.current++
+        pinAnimationActiveRef.current = false
+        if (pinAnimationTimerRef.current) { clearTimeout(pinAnimationTimerRef.current); pinAnimationTimerRef.current = null }
+        if (mapRef.current) mapRef.current.style.transition = "none"
+    }, [])
+
     const zoomToRoomCached = useCallback(async (roomId: string, centerForPanel = false) => {
         const requestId = ++zoomRequestRef.current
+        if (pinAnimationTimerRef.current) clearTimeout(pinAnimationTimerRef.current)
+        pinAnimationActiveRef.current = true
         if (!mapRef.current || !containerRef.current) return
 
         const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
@@ -314,18 +325,15 @@ function MapContent() {
                 ? Math.max(containerRect.height - newMapHeight, Math.min(0, newY))
                 : newY
 
-        if (mapRef.current) {
-            mapRef.current.style.transition = 'transform 0.5s ease-in-out'
-        }
-
+        if (mapRef.current) mapRef.current.style.transition = "transform 420ms cubic-bezier(0.2, 0.75, 0.25, 1)"
         updateScale(targetScale)
         updatePosition({ x: constrainedX, y: constrainedY })
-
-        setTimeout(() => {
-            if (mapRef.current) {
-                mapRef.current.style.transition = ''
-            }
-        }, 500)
+        pinAnimationTimerRef.current = setTimeout(() => {
+            if (requestId !== zoomRequestRef.current) return
+            pinAnimationActiveRef.current = false
+            pinAnimationTimerRef.current = null
+            if (mapRef.current) mapRef.current.style.transition = ""
+        }, 440)
     }, [roomLayerCache, activeLayer, isMobile])
 
     const handleSearchSelect = useCallback((roomId: string) => {
@@ -549,13 +557,13 @@ function MapContent() {
     }, [isMobile, isDragging])
 
     const clearRoomSelection = useCallback(() => {
-        zoomRequestRef.current++
+        cancelPinAnimation()
         touchGestureRef.current.mode = "idle"
         touchGestureRef.current.moved = false
         setIsDragging(false); setHasMoved(false); setDragStart({ x: 0, y: 0 })
         setShowPopup(false); setSelectedRoomId(null); setPinnedRoomId(null)
         setPinnedRoomMapPosition(null); setSearchResetKey(k => k + 1); clearUrlParams()
-    }, [clearUrlParams])
+    }, [clearUrlParams, cancelPinAnimation])
 
     const handleRoomClick = useCallback((roomId: string) => {
         const exhs = getExhibitionsByRoomId(roomId)
@@ -615,6 +623,7 @@ function MapContent() {
 
     const handleMouseDown = (e: React.MouseEvent) => {
         if (Date.now() - lastTouchAtRef.current < 800) return
+        if (pinAnimationActiveRef.current) cancelPinAnimation()
         e.preventDefault()
         const pos = positionRef.current
         setDragStart({
@@ -693,6 +702,7 @@ function MapContent() {
         }
         const handleTouchStart = (e: TouchEvent) => {
             lastTouchAtRef.current = Date.now()
+            if (pinAnimationActiveRef.current) cancelPinAnimation()
             const g = touchGestureRef.current
             if (e.touches.length === 1) {
                 const t = e.touches[0]
@@ -749,7 +759,7 @@ function MapContent() {
         container.addEventListener("touchend",handleTouchEnd,{passive:false})
         container.addEventListener("touchcancel",handleTouchEnd,{passive:false})
         return()=>{container.removeEventListener("touchstart",handleTouchStart);container.removeEventListener("touchmove",handleTouchMove);container.removeEventListener("touchend",handleTouchEnd);container.removeEventListener("touchcancel",handleTouchEnd)}
-    },[activeLayer,getExhibitionByRoomId,zoomToRoomCached])
+    },[activeLayer,getExhibitionByRoomId,zoomToRoomCached,cancelPinAnimation])
     const selectedExhibitions = selectedRoomId ? getExhibitionsByRoomId(selectedRoomId) : []
     const selectedRoomLabelData = selectedRoomId ? roomLabels[selectedRoomId] : undefined
     const selectedRoomLabel = typeof selectedRoomLabelData === "string"
@@ -758,8 +768,8 @@ function MapContent() {
     const hoveredExhibitions  = hoveredRoomId  ? getExhibitionsByRoomId(hoveredRoomId)  : []
 
     return (
-        <div className="w-full max-w-7xl mx-auto h-[calc(100dvh-100px)] md:h-[calc(100dvh-84px)] flex flex-col">
-            <div className="w-full px-4 py-3 bg-card border-b h-16 border-accent-light shrink-0 flex items-center gap-3">
+        <div className="relative isolate w-full max-w-7xl mx-auto h-[calc(100dvh-100px)] md:h-[calc(100dvh-84px)] flex flex-col overflow-x-clip">
+            <div className="relative z-50 w-full px-4 py-3 bg-card border-b h-16 border-accent-light shrink-0 flex items-center gap-3">
                 <div className="flex-1 min-w-0"><MapSearch
                     onSelectRoom={handleSearchSelect}
                     onRemoveSelect={clearRoomSelection}
@@ -942,10 +952,10 @@ function MapContent() {
 
             <div
                 ref={detailPanelRef}
-                className={`map-detail-panel absolute z-40 bg-card shadow-2xl overflow-y-auto transition-transform duration-300 ease-out
-                    left-0 right-0 bottom-0 max-h-[58%] rounded-t-2xl border-t border-accent-light
-                    md:left-auto md:top-16 md:bottom-0 md:right-0 md:max-h-none md:h-[calc(100%-4rem)] md:w-[min(24rem,40%)] md:rounded-none md:rounded-l-2xl md:border-t-0 md:border-l
-                    ${showPopup && selectedRoomId ? 'translate-y-0 md:translate-x-0' : 'translate-y-full md:translate-y-0 md:translate-x-full pointer-events-none'}`}
+                className={`map-detail-panel fixed z-[70] bg-card shadow-2xl overflow-y-auto overscroll-contain transition-transform duration-300 ease-out
+                    left-0 right-0 bottom-0 h-[58dvh] max-h-[58dvh] rounded-t-2xl border-t border-accent-light
+                    md:left-auto md:top-16 md:bottom-0 md:h-[calc(100dvh-4rem)] md:max-h-none md:w-[min(24rem,40vw)] md:rounded-none md:rounded-l-2xl md:border-t-0 md:border-l
+                    ${showPopup && selectedRoomId ? 'visible translate-y-0 md:translate-x-0' : 'invisible translate-y-full md:translate-y-0 md:translate-x-full pointer-events-none'}`}
                 aria-hidden={!showPopup || !selectedRoomId}
                 onTouchStart={(e) => e.stopPropagation()}
                 onTouchMove={(e) => e.stopPropagation()}
