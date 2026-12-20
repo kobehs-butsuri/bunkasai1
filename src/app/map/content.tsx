@@ -133,6 +133,8 @@ function MapContent() {
     const selectFloor = (layer: number) => {
         setPinnedRoomId(null)
         setPinnedRoomMapPosition(null)
+        setSelectedRoomId(null)
+        setShowPopup(false)
         clearUrlParams()
         if (zoomSnapTimerRef.current) clearTimeout(zoomSnapTimerRef.current)
         overscrollSettledRef.current = false
@@ -871,6 +873,8 @@ function MapContent() {
                     onRemoveSelect={() => {
                         setPinnedRoomId(null)
                         setPinnedRoomMapPosition(null)
+                        setSelectedRoomId(null)
+                        setShowPopup(false)
                         clearUrlParams()
                     }}
                     roomLabels={availableRoomLabels}
