@@ -76,6 +76,8 @@ function MapContent() {
     const zoomRequestRef = useRef(0)
     const pinAnimationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const pinAnimationActiveRef = useRef(false)
+    const viewportResizePendingRef = useRef(false)
+    const previousViewportSizeRef = useRef<{ width: number; height: number } | null>(null)
     const touchGestureRef = useRef({ mode: "idle" as "idle" | "pan" | "pinch", startX: 0, startY: 0, originX: 0, originY: 0, moved: false, initialScale: 1, initialX: 0, initialY: 0, initialDistance: 0, initialCenterX: 0, initialCenterY: 0 })
 
     const nonePerformanceEvents = useMemo(() => {
@@ -435,6 +437,7 @@ function MapContent() {
                 x: (containerRect.width - mapRect.width * newScale) / 2,
                 y: (containerRect.height - mapRect.height * newScale) / 2,
             })
+            previousViewportSizeRef.current = { width: containerRect.width, height: containerRect.height }
             setIsInitialized(true)
             setIsScreenModeChanged(false)
             return
@@ -445,7 +448,7 @@ function MapContent() {
     			? document.getElementById(pinRoomId)
 			    : null
 
-            const currentZoomRatio = scaleRef.current / baseScaleRef.current
+            const currentZoomRatio = scaleRef.current / Math.max(baseScaleRef.current, 0.001)
 
             const MARGIN_RATIO_X = 0.1
             const MARGIN_RATIO_Y = 0.15
@@ -461,33 +464,48 @@ function MapContent() {
                 ? (containerRect.width >= containerRect.height ? scaleY : scaleX)
                 : Math.min(scaleX, scaleY)
 
-            const newScale = activeLayer === 5 ? newBaseScale : newBaseScale * currentZoomRatio
+            const newScale = activeLayer === 5
+                ? newBaseScale
+                : Math.max(newBaseScale * MIN_SCALE_RATIO, Math.min(newBaseScale * 4, newBaseScale * currentZoomRatio))
 
             const newMapWidth = mapOriginalWidth * newScale
             const newMapHeight = mapOriginalHeight * newScale
-
-            // Refit to the resized map viewport; do not let the panel's
-            // animation geometry compete with map positioning.
             const visibleCenterX = containerRect.width / 2
             const visibleCenterY = containerRect.height / 2
-            const newX = visibleCenterX - newMapWidth / 2
-            const newY = visibleCenterY - newMapHeight / 2
+            const previousSize = previousViewportSizeRef.current
+            const isViewportResize = viewportResizePendingRef.current && previousSize !== null
 
-            const left = visibleCenterX
-            const top = visibleCenterY
-            const bottom = visibleCenterY - newMapHeight
-            const right = visibleCenterX - newMapWidth
+            // When the panel/browser viewport changes, preserve the map point
+            // that was under the old viewport center instead of recentering
+            // the whole map. This keeps both zoom and the user's focal area.
+            const focalMapX = isViewportResize
+                ? (previousSize!.width / 2 - positionRef.current.x) / scaleRef.current
+                : mapOriginalWidth / 2
+            const focalMapY = isViewportResize
+                ? (previousSize!.height / 2 - positionRef.current.y) / scaleRef.current
+                : mapOriginalHeight / 2
+            const newX = visibleCenterX - focalMapX * newScale
+            const newY = visibleCenterY - focalMapY * newScale
 
-            const constrainedX = activeLayer === 5 ? visibleCenterX - newMapWidth / 2 : (newMapWidth > containerRect.width
-                ? Math.max(right, Math.min(left, newX))
-                : (containerRect.width - newMapWidth) / 2)
-            const constrainedY = activeLayer === 5 ? visibleCenterY - newMapHeight / 2 : (newMapHeight > containerRect.height
-                ? Math.max(bottom, Math.min(top, newY))
-                : (containerRect.height - newMapHeight) / 2)
+            const getAxisBounds = (viewportSize: number, mapSize: number) => {
+                const overflow = Math.max(0, mapSize - viewportSize)
+                const center = (viewportSize - mapSize) / 2
+                const minimumPanRange = overflow / 2
+                const easingDistance = viewportSize * 0.2
+                const extraMargin = viewportSize * 0.1 * (overflow / (overflow + easingDistance))
+                const range = minimumPanRange + extraMargin
+                return { min: center - range, max: center + range }
+            }
+            const xBounds = getAxisBounds(containerRect.width, newMapWidth)
+            const yBounds = getAxisBounds(containerRect.height, newMapHeight)
+            const constrainedX = Math.max(xBounds.min, Math.min(xBounds.max, newX))
+            const constrainedY = Math.max(yBounds.min, Math.min(yBounds.max, newY))
 
             updateBaseScale(newBaseScale)
             updateScale(newScale)
             updatePosition({ x: constrainedX, y: constrainedY })
+            previousViewportSizeRef.current = { width: containerRect.width, height: containerRect.height }
+            viewportResizePendingRef.current = false
             setIsScreenModeChanged(false)
 
 			let pinMapPosition: { x: number; y: number } | null = null
@@ -518,11 +536,26 @@ function MapContent() {
     useEffect(() => {
         const container = containerRef.current
         if (!container || typeof ResizeObserver === "undefined") return
+        let resizeTimer: ReturnType<typeof setTimeout> | null = null
         const observer = new ResizeObserver(() => {
-            if (isInitialized) setIsScreenModeChanged(true)
+            if (!isInitialized) return
+            // Ignore intermediate layout frames while the drawer/sheet animates;
+            // use the final viewport size once the layout has settled.
+            if (resizeTimer) clearTimeout(resizeTimer)
+            resizeTimer = setTimeout(() => {
+                const rect = container.getBoundingClientRect()
+                const previous = previousViewportSizeRef.current
+                if (!previous || Math.abs(rect.width - previous.width) > 1 || Math.abs(rect.height - previous.height) > 1) {
+                    viewportResizePendingRef.current = true
+                    setIsScreenModeChanged(true)
+                }
+            }, 100)
         })
         observer.observe(container)
-        return () => observer.disconnect()
+        return () => {
+            observer.disconnect()
+            if (resizeTimer) clearTimeout(resizeTimer)
+        }
     }, [isInitialized])
 
     useEffect(() => {
