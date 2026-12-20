@@ -968,24 +968,32 @@ function MapContent() {
                 </div>
 
                 {activeLayer >= 0 && activeLayer <= 5 && scale / Math.max(baseScale, 0.001) < 2.4 && (
-                    <>
+                    <div className="absolute inset-0 z-20 overflow-hidden pointer-events-none">
+                        {activeLayer < 5 && (
+                            <div className="absolute inset-x-0 top-0 h-16 overflow-hidden opacity-20">
+                                <div className="absolute w-fit h-fit" style={{ transform: `translate(${position.x}px, ${position.y}px) scale(${scale})`, transformOrigin: "0 0" }}>
+                                    <MapSVG layer={activeLayer + 1} />
+                                </div>
+                            </div>
+                        )}
+                        {activeLayer > 0 && (
+                            <div className="absolute inset-x-0 bottom-0 h-16 overflow-hidden opacity-20">
+                                <div className="absolute w-fit h-fit" style={{ transform: `translate(${position.x}px, ${position.y}px) scale(${scale})`, transformOrigin: "0 0" }}>
+                                    <MapSVG layer={activeLayer - 1} />
+                                </div>
+                            </div>
+                        )}
                         {activeLayer < 5 && (
                             <button type="button" onClick={() => selectFloor(activeLayer + 1)}
-                                className="absolute inset-x-0 top-0 z-20 h-16 overflow-hidden border-b border-foreground/10 bg-background/10 opacity-30"
-                                aria-label="上の階へ">
-                                <div className="h-full w-full overflow-hidden opacity-70"><MapSVG layer={activeLayer + 1} /></div>
-                                <span className="absolute inset-x-0 top-1 text-center text-xs font-semibold text-foreground">{activeLayer + 1}F</span>
-                            </button>
+                                className="pointer-events-auto absolute inset-x-0 top-0 h-16 bg-transparent text-xs font-bold text-foreground"
+                                aria-label="上の階へ">{activeLayer + 1}F</button>
                         )}
                         {activeLayer > 0 && (
                             <button type="button" onClick={() => selectFloor(activeLayer - 1)}
-                                className="absolute inset-x-0 bottom-0 z-20 h-16 overflow-hidden border-t border-foreground/10 bg-background/10 opacity-30"
-                                aria-label="下の階へ">
-                                <div className="h-full w-full overflow-hidden opacity-70"><MapSVG layer={activeLayer - 1} /></div>
-                                <span className="absolute inset-x-0 bottom-1 text-center text-xs font-semibold text-foreground">{activeLayer - 1}F</span>
-                            </button>
+                                className="pointer-events-auto absolute inset-x-0 bottom-0 h-16 bg-transparent text-xs font-bold text-foreground"
+                                aria-label="下の階へ">{activeLayer - 1}F</button>
                         )}
-                    </>
+                    </div>
                 )}
 
             </div>
