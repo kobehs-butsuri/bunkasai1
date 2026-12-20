@@ -79,6 +79,7 @@ function MapContent() {
     const viewportResizePendingRef = useRef(false)
     const previousViewportSizeRef = useRef<{ width: number; height: number } | null>(null)
     const touchGestureRef = useRef({ mode: "idle" as "idle" | "pan" | "pinch", startX: 0, startY: 0, originX: 0, originY: 0, moved: false, initialScale: 1, initialX: 0, initialY: 0, initialDistance: 0, initialCenterX: 0, initialCenterY: 0 })
+    const gestureActiveRef = useRef(false)
 
     const nonePerformanceEvents = useMemo(() => {
         return [
@@ -212,6 +213,18 @@ function MapContent() {
         if (pinAnimationTimerRef.current) { clearTimeout(pinAnimationTimerRef.current); pinAnimationTimerRef.current = null }
         if (mapRef.current) mapRef.current.style.transition = "none"
     }, [])
+
+    // Give user input exclusive ownership of the map transform immediately.
+    const stopMapTransformAnimation = (activateGesture = false) => {
+        if (activateGesture) gestureActiveRef.current = true
+        if (zoomSnapTimerRef.current) {
+            clearTimeout(zoomSnapTimerRef.current)
+            zoomSnapTimerRef.current = null
+        }
+        setIsZoomSnapping(false)
+        if (pinAnimationActiveRef.current) cancelPinAnimation()
+        if (mapRef.current) mapRef.current.style.transition = "none"
+    }
 
     const zoomToRoomCached = useCallback(async (roomId: string, centerForPanel = false) => {
         const requestId = ++zoomRequestRef.current
@@ -580,6 +593,7 @@ function MapContent() {
                 setIsDragging(false)
                 setHasMoved(false)
                 setDragStart({ x: 0, y: 0 })
+                gestureActiveRef.current = false
             }
         }
 
@@ -615,7 +629,7 @@ function MapContent() {
 
         const handleWheel = (e: WheelEvent) => {
             e.preventDefault()
-            if (pinAnimationActiveRef.current) cancelPinAnimation()
+            stopMapTransformAnimation()
             if (activeLayer === 5) return
             const now = Date.now()
             const isFloor = activeLayer >= 0 && activeLayer <= 4
@@ -657,7 +671,7 @@ function MapContent() {
 
     const handleMouseDown = (e: React.MouseEvent) => {
         if (Date.now() - lastTouchAtRef.current < 800) return
-        if (pinAnimationActiveRef.current) cancelPinAnimation()
+        stopMapTransformAnimation(true)
         e.preventDefault()
         const pos = positionRef.current
         setDragStart({
@@ -725,6 +739,7 @@ function MapContent() {
         setIsDragging(false)
         setHasMoved(false)
         setDragStart({ x: 0, y: 0 })
+        gestureActiveRef.current = false
     }
 
     useEffect(() => {
@@ -736,7 +751,7 @@ function MapContent() {
         }
         const handleTouchStart = (e: TouchEvent) => {
             lastTouchAtRef.current = Date.now()
-            if (pinAnimationActiveRef.current) cancelPinAnimation()
+            stopMapTransformAnimation(true)
             const g = touchGestureRef.current
             if (e.touches.length === 1) {
                 const t = e.touches[0]
@@ -773,7 +788,7 @@ function MapContent() {
         }
         const handleTouchEnd = (e: TouchEvent) => {
             const g=touchGestureRef.current
-            if (e.type === "touchcancel") { g.mode="idle"; g.moved=false; pinchStartedAtMinimumRef.current=false; pinchHadEffectiveZoomRef.current=false; setIsDragging(false); return }
+            if (e.type === "touchcancel") { g.mode="idle"; g.moved=false; pinchStartedAtMinimumRef.current=false; pinchHadEffectiveZoomRef.current=false; setIsDragging(false); gestureActiveRef.current=false; return }
             if(e.touches.length===1){
                 const t=e.touches[0];g.mode="pan";g.startX=t.clientX;g.startY=t.clientY
                 g.originX=positionRef.current.x;g.originY=positionRef.current.y;g.moved=true
@@ -785,7 +800,7 @@ function MapContent() {
                 const t=e.changedTouches[0];let el:Element|null=document.elementFromPoint(t.clientX,t.clientY)
                 while(el&&el!==container){if(el.id&&getExhibitionByRoomId(el.id)){const id=el.id;setSelectedRoomId(id);setShowPopup(true);setPinnedRoomId(id);zoomToRoomCached(id,true);break}el=el.parentElement}
             }
-            g.mode="idle";g.moved=false;setIsDragging(false)
+            g.mode="idle";g.moved=false;setIsDragging(false);gestureActiveRef.current=false
             pinchStartedAtMinimumRef.current=false;pinchHadEffectiveZoomRef.current=false
         }
         container.addEventListener("touchstart",handleTouchStart,{passive:false})
@@ -831,6 +846,7 @@ function MapContent() {
                 onMouseUp={handleMouseUp}
                 onMouseLeave={() => {
                     setIsDragging(false)
+                    gestureActiveRef.current = false
                     setHasMoved(false)
                     if (!isMobile)
                         setHoveredRoomId(null)
@@ -853,12 +869,12 @@ function MapContent() {
 
                 <div
                     ref={mapRef}
-                    className="transition-all w-fit h-fit"
+                    className="w-fit h-fit"
                     style={{
                         userSelect: 'none',
                         transform: `translate(${position.x}px, ${position.y}px) scale(${scale})`,
                         transformOrigin: '0 0',
-                        transition: isDragging ? "none" : (isZoomSnapping || is3DTransitioning ? "transform 400ms ease-out" : "none"),
+                        transition: gestureActiveRef.current || isDragging ? "none" : (isZoomSnapping || is3DTransitioning ? "transform 400ms ease-out" : "none"),
                         opacity: isLoadingCache ? 0.3 : 1,
                     }}
                     onClick={(e) => {
