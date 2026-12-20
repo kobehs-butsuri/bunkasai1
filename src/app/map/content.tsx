@@ -124,23 +124,13 @@ function MapContent() {
         const mapWidth = mapOriginalWidth * currentScale
         const mapHeight = mapOriginalHeight * currentScale
 
-        const left = containerRect.width / 2
-        const top = containerRect.height / 2
-        const right = -mapWidth + containerRect.width / 2
-        const bottom = -mapHeight + containerRect.height / 2
-
-        const marginX = containerRect.width * 0.04
-        const marginYMax = containerRect.height * 0.18
-
-        const constrainedX = Math.max(
-            right - marginX,
-            Math.min(left + marginX, x)
-        )
-
-        const constrainedY = Math.max(
-            bottom - marginYMax,
-            Math.min(top + marginYMax, y)
-        )
+        const edgeMargin = 12
+        const constrainedX = mapWidth <= containerRect.width
+            ? (containerRect.width - mapWidth) / 2
+            : Math.max(containerRect.width - mapWidth + edgeMargin, Math.min(edgeMargin, x))
+        const constrainedY = mapHeight <= containerRect.height
+            ? (containerRect.height - mapHeight) / 2
+            : Math.max(containerRect.height - mapHeight + edgeMargin, Math.min(edgeMargin, y))
 
         return { x: constrainedX, y: constrainedY }
     }
@@ -438,9 +428,10 @@ function MapContent() {
         const containerRect = containerRef.current.getBoundingClientRect()
         const mapRect = mapRef.current.getBoundingClientRect()
         const edgeThreshold = 64
+        const isZoomedIn = scale / Math.max(baseScale, 0.001) >= 2.4
 
-        setShowTopPreview(mapRect.top - containerRect.top > edgeThreshold)
-        setShowBottomPreview(containerRect.bottom - mapRect.bottom > edgeThreshold)
+        setShowTopPreview(!isZoomedIn && mapRect.top - containerRect.top > edgeThreshold)
+        setShowBottomPreview(!isZoomedIn && containerRect.bottom - mapRect.bottom > edgeThreshold)
     }, [activeLayer, position, scale, baseScale])
 
     useEffect(() => {
@@ -507,11 +498,13 @@ function MapContent() {
 
             const constrained = constrainPosition(newX, newY)
 
-            updateScale(newScale)
             updatePosition(constrained)
             if (activeLayer >= 0 && activeLayer <= 5 && newScale <= minScale * 1.001) {
+                updateScale(bs)
                 setActiveLayer(6)
                 setIsScreenModeChanged(true)
+            } else {
+                updateScale(newScale)
             }
 
         }
@@ -675,11 +668,13 @@ function MapContent() {
                 const constrained = constrainPosition(newX, newY)
 
                 setIsDragging(true)
-                updateScale(newScale)
                 updatePosition(constrained)
                 if (activeLayer >= 0 && activeLayer <= 5 && newScale <= minScale * 1.001) {
+                    updateScale(baseScaleRef.current)
                     setActiveLayer(6)
                     setIsScreenModeChanged(true)
+                } else {
+                    updateScale(newScale)
                 }
                 e.preventDefault();
             } else if (e.touches.length === 1 && (dragStart.x !== 0 || dragStart.y !== 0 || isDragging)) {
@@ -842,13 +837,13 @@ function MapContent() {
                                 {[0, 1, 2, 3, 4].map((layer) => (
                                     <button key={layer} type="button" onClick={() => selectFloor(layer)}
                                         className="absolute z-30 -translate-x-1/2 rounded-md border border-foreground/30 bg-background/95 px-3 py-1.5 text-base font-bold text-foreground shadow-lg whitespace-nowrap"
-                                        style={{ left: "50%", top: `${layer >= 4 ? -96 : 96 - layer * 48}px`, transform: `translate(-50%, -50%) scale(${1 / scale})` }}>
+                                        style={{ left: "50%", top: "50%", transform: `translate(-50%, calc(-50% + ${layer >= 4 ? -96 : 96 - layer * 48}px)) scale(${1 / scale})` }}>
                                         {layer}F
                                     </button>
                                 ))}
                                 <button type="button" onClick={() => selectFloor(5)}
                                     className="absolute z-30 rounded-md border border-foreground/30 bg-background/95 px-3 py-1.5 text-base font-bold text-foreground shadow-lg whitespace-nowrap"
-                                    style={{ left: "68%", top: "-96px", transform: `translate(-50%, -50%) scale(${1 / scale})` }}>
+                                    style={{ left: "68%", top: "50%", transform: `translate(-50%, calc(-50% - 96px)) scale(${1 / scale})` }}>
                                     別館4F
                                 </button>
                             </div>
@@ -880,7 +875,7 @@ function MapContent() {
                     )}
                 </div>
 
-                {activeLayer >= 0 && activeLayer <= 5 && scale / Math.max(baseScale, 0.001) < 2.4 && (
+                {activeLayer >= 0 && activeLayer <= 5 && (
                     <div className="absolute inset-0 z-20 overflow-hidden pointer-events-none">
                         {activeLayer < 5 && (
                             <div
