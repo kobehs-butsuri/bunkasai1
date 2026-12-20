@@ -84,6 +84,11 @@ function MapContent() {
     const [roomLayerCache, setRoomLayerCache] = useState<Map<string, number>>(new Map())
     const [pinnedRoomId, setPinnedRoomId] = useState<string | null>(null)
     const roomLabels = roomLabelsData as Record<string, string | { label: string; keywords?: string[] }>
+    // Only expose rooms that exist on one of the retained floor maps.
+    const availableRoomLabels = useMemo(
+        () => Object.fromEntries(Object.entries(roomLabels).filter(([roomId]) => roomLayerCache.has(roomId))),
+        [roomLabels, roomLayerCache]
+    )
     const [pinnedRoomMapPosition, setPinnedRoomMapPosition] = useState<{ x: number; y: number } | null>(null)
 
     const getExhibitionsByRoomId = useCallback((roomId: string): Exhibition[] | Garden[] | Volunteer[] => {
@@ -841,7 +846,7 @@ function MapContent() {
                         setPinnedRoomMapPosition(null)
                         clearUrlParams()
                     }}
-                    roomLabels={roomLabels}
+                    roomLabels={availableRoomLabels}
                     pinnedRoomId={pinnedRoomId}
                     exhibitions={nonePerformanceEvents}
                 /></div>
