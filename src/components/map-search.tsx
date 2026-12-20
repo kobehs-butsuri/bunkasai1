@@ -47,7 +47,7 @@ interface MapSearchProps {
     onSelectRoom: (roomId: string) => void
     onRemoveSelect: () => void
     roomLabels: Record<string, string | RoomData>
-    pinnedRoomId: string | null
+    resetKey: number
     exhibitions: (ExhibitionData | OtherEventData)[]
 }
 
@@ -55,7 +55,7 @@ export function MapSearch({
                               onSelectRoom,
                               onRemoveSelect,
                               roomLabels,
-                              pinnedRoomId,
+                              resetKey,
                               exhibitions
                           }: MapSearchProps) {
 
@@ -66,20 +66,7 @@ export function MapSearch({
     const dropdownRef = useRef<HTMLDivElement>(null)
 
     const extraLinks: ExtraLink[] = [
-        {
-            id: "tsurusaki",
-            label: "鶴崎像",
-            href: "/tsurusaki",
-            keywords: ["鶴崎", "つるさき"],
-            exactOnly: false
-        },
-        {
-            id: "boss",
-            label: "EX問題（謎解き）",
-            href: "/quiz/dsdfdnjazaerw",
-            keywords: ["臨時便"],
-            exactOnly: true
-        }
+
     ]
 
     const toHalfWidth = (str: string): string => {
@@ -163,14 +150,12 @@ export function MapSearch({
                 href: link.href
             }))
 
-    const displayQuery = useMemo(() => {
-        if (query !== "") return query
+    const displayQuery = query
 
-        if (!pinnedRoomId) return ""
-
-        const data = roomLabels[pinnedRoomId]
-        return typeof data === "string" ? data : data?.label || ""
-    }, [query, pinnedRoomId, roomLabels])
+    useEffect(() => {
+        setQuery("")
+        setIsOpen(false)
+    }, [resetKey])
 
     useEffect(() => {
         const handleClickOutside = (e: MouseEvent) => {
@@ -188,14 +173,15 @@ export function MapSearch({
     }, [])
 
     const handleSelect = (roomId: string) => {
+        const data = roomLabels[roomId]
+        setQuery(typeof data === "string" ? data : data?.label || roomId)
         onSelectRoom(roomId)
-        setQuery("")
         setIsOpen(false)
     }
 
     return (
         <div className="relative w-full max-w-md">
-            <div className="relative">
+            <div className="relative border-b border-border">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <input
                     ref={inputRef}
@@ -204,7 +190,7 @@ export function MapSearch({
                         setQuery(e.target.value)
                         setIsOpen(true)
                     }}
-                    className="w-full pl-10 pr-10 py-2 border rounded-md"
+                    className="map-search-input w-full pl-10 pr-10 py-2 border-0 border-b border-accent-light rounded-none bg-transparent focus-visible:outline-none focus-visible:ring-0"
                 />
                 {query && (
                     <Button
@@ -223,7 +209,7 @@ export function MapSearch({
             </div>
 
             {isOpen && (results.length > 0 || linkResults.length > 0) && (
-                <div ref={dropdownRef} className="absolute w-full bg-card border mt-2 rounded-md z-50">
+                <div ref={dropdownRef} className="map-search-dropdown absolute w-full bg-card border border-accent-light mt-2 rounded-none shadow-lg z-50 max-h-100 overflow-y-scroll">
 
                     {results.slice(0, 10).map(result => (
                         <button

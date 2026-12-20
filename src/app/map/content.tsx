@@ -8,7 +8,7 @@ import useMobile from "@/hooks/use-mobile"
 import {ActionMenuButton} from "@/components/action-menu";
 import { MapSearch } from "@/components/map-search"
 import roomLabelsData from "@/data/map.json"
-import { MapPin } from "lucide-react"
+import { MapPin, ChevronUp, ChevronDown } from "lucide-react"
 import {useSearchParams} from "next/dist/client/components/navigation";
 import {Garden, Volunteer} from "@/data/types";
 
@@ -52,6 +52,7 @@ function MapContent() {
     const [possibleToDrag, setPossibleToDrag] = useState(false)
     const containerRef = useRef<HTMLDivElement>(null)
     const mapRef = useRef<HTMLDivElement>(null)
+    const detailPanelRef = useRef<HTMLDivElement>(null)
     const lastTouchDistance = useRef<number | null>(null)
     const lastTouchCenter = useRef<{ x: number; y: number } | null>(null)
     const initialPinchScale = useRef<number | null>(null)
@@ -59,11 +60,15 @@ function MapContent() {
     const [isInitialized, setIsInitialized] = useState(false)
     const [isScreenModeChanged, setIsScreenModeChanged] = useState(false)
 
-    const [activeLayer, setActiveLayer] = useState(6)
+    const [activeLayer, setActiveLayer] = useState(5)
     const [floorSlideOffset, setFloorSlideOffset] = useState(0)
     const [floorSlideReady, setFloorSlideReady] = useState(false)
-    const [showTopPreview, setShowTopPreview] = useState(true)
-    const [showBottomPreview, setShowBottomPreview] = useState(true)
+    const [showTopNavigationByViewport, setShowTopNavigation] = useState(true)
+    const [showBottomNavigationByViewport, setShowBottomNavigation] = useState(true)
+    // A detail panel temporarily hides floor navigation without changing
+    // its viewport/zoom eligibility, so closing it restores the correct state.
+    const showTopNavigation = showTopNavigationByViewport && !(showPopup && selectedRoomId)
+    const showBottomNavigation = showBottomNavigationByViewport && !(showPopup && selectedRoomId)
     const [isZoomSnapping, setIsZoomSnapping] = useState(false)
     const [is3DTransitioning, setIs3DTransitioning] = useState(false)
     const zoomSnapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -71,6 +76,14 @@ function MapContent() {
     const overscrollSettledAtRef = useRef(0)
     const pinchStartedAtMinimumRef = useRef(false)
     const pinchHadEffectiveZoomRef = useRef(false)
+    const lastTouchAtRef = useRef(0)
+    const zoomRequestRef = useRef(0)
+    const pinAnimationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const pinAnimationActiveRef = useRef(false)
+    const viewportResizePendingRef = useRef(false)
+    const previousViewportSizeRef = useRef<{ width: number; height: number } | null>(null)
+    const touchGestureRef = useRef({ mode: "idle" as "idle" | "pan" | "pinch", startX: 0, startY: 0, originX: 0, originY: 0, moved: false, initialScale: 1, initialX: 0, initialY: 0, initialDistance: 0, initialCenterX: 0, initialCenterY: 0 })
+    const gestureActiveRef = useRef(false)
 
     const nonePerformanceEvents = useMemo(() => {
         return [
@@ -83,15 +96,21 @@ function MapContent() {
     const [isLoadingCache, setIsLoadingCache] = useState(true)
     const [roomLayerCache, setRoomLayerCache] = useState<Map<string, number>>(new Map())
     const [pinnedRoomId, setPinnedRoomId] = useState<string | null>(null)
+    const [searchResetKey, setSearchResetKey] = useState(0)
     const roomLabels = roomLabelsData as Record<string, string | { label: string; keywords?: string[] }>
+    // Only expose rooms that exist on one of the retained floor maps.
+    const availableRoomLabels = useMemo(
+        () => Object.fromEntries(Object.entries(roomLabels).filter(([roomId]) => roomLayerCache.has(roomId))),
+        [roomLabels, roomLayerCache]
+    )
     const [pinnedRoomMapPosition, setPinnedRoomMapPosition] = useState<{ x: number; y: number } | null>(null)
 
     const getExhibitionsByRoomId = useCallback((roomId: string): Exhibition[] | Garden[] | Volunteer[] => {
-        return activeLayer != 6 ? nonePerformanceEvents.filter(exh => exh.roomId === roomId) : []
+        return activeLayer != 5 ? nonePerformanceEvents.filter(exh => exh.roomId === roomId) : []
     }, [activeLayer, nonePerformanceEvents])
 
     const getExhibitionByRoomId = useCallback((roomId: string): Exhibition | Garden | Volunteer | undefined => {
-        return activeLayer != 6 ? getExhibitionsByRoomId(roomId)[0] : undefined
+        return activeLayer != 5 ? getExhibitionsByRoomId(roomId)[0] : undefined
     }, [activeLayer, getExhibitionsByRoomId])
 
     const updateScale = (v: number) => { scaleRef.current = v; setScale(v) }
@@ -117,7 +136,7 @@ function MapContent() {
         overscrollSettledRef.current = false
         setIsZoomSnapping(false)
         setIs3DTransitioning(true)
-        setActiveLayer(6)
+        setActiveLayer(5)
         setIsScreenModeChanged(true)
         setFloorSlideReady(false)
         setFloorSlideOffset(0)
@@ -125,15 +144,19 @@ function MapContent() {
     }
 
     const selectFloor = (layer: number) => {
+        cancelPinAnimation()
+        setSearchResetKey(key => key + 1)
         setPinnedRoomId(null)
         setPinnedRoomMapPosition(null)
+        setSelectedRoomId(null)
+        setShowPopup(false)
         clearUrlParams()
         if (zoomSnapTimerRef.current) clearTimeout(zoomSnapTimerRef.current)
         overscrollSettledRef.current = false
         setIsZoomSnapping(false)
-        if (layer >= 0 && layer <= 5) updateScale(baseScaleRef.current)
-        if (layer !== activeLayer && layer >= 0 && layer <= 5) {
-            const direction = activeLayer === 6 ? (layer >= 3 ? -1 : 1) : (layer > activeLayer ? -1 : 1)
+        if (layer >= 0 && layer <= 4) updateScale(baseScaleRef.current)
+        if (layer !== activeLayer && layer >= 0 && layer <= 4) {
+            const direction = activeLayer === 5 ? (layer >= 3 ? -1 : 1) : (layer > activeLayer ? -1 : 1)
             setFloorSlideReady(false)
             setFloorSlideOffset(direction * 28)
             requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -188,8 +211,30 @@ function MapContent() {
         }
     }
 
-    const zoomToRoomCached = useCallback(async (roomId: string) => {
-        if (!mapRef.current || !containerRef.current) return
+    const cancelPinAnimation = useCallback(() => {
+        zoomRequestRef.current++
+        pinAnimationActiveRef.current = false
+        if (pinAnimationTimerRef.current) { clearTimeout(pinAnimationTimerRef.current); pinAnimationTimerRef.current = null }
+        if (mapRef.current) mapRef.current.style.transition = "none"
+    }, [])
+
+    // Give user input exclusive ownership of the map transform immediately.
+    const stopMapTransformAnimation = (activateGesture = false) => {
+        if (activateGesture) gestureActiveRef.current = true
+        if (zoomSnapTimerRef.current) {
+            clearTimeout(zoomSnapTimerRef.current)
+            zoomSnapTimerRef.current = null
+        }
+        setIsZoomSnapping(false)
+        if (pinAnimationActiveRef.current) cancelPinAnimation()
+        if (mapRef.current) mapRef.current.style.transition = "none"
+    }
+
+    const zoomToRoomCached = useCallback(async (roomId: string, centerForPanel = false) => {
+        const requestId = ++zoomRequestRef.current
+        if (pinAnimationTimerRef.current) clearTimeout(pinAnimationTimerRef.current)
+        pinAnimationActiveRef.current = true
+        if (!mapRef.current || !containerRef.current) { pinAnimationActiveRef.current = false; return }
 
         const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
 
@@ -199,9 +244,11 @@ function MapContent() {
         await nextFrame()
         await nextFrame()
         await nextFrame()
+        if (requestId !== zoomRequestRef.current) return
 
         const targetLayer = roomLayerCache.get(roomId)
         if (targetLayer === undefined) {
+            pinAnimationActiveRef.current = false
             console.error(`Room ${roomId} not found in cache`)
             return
         }
@@ -213,7 +260,11 @@ function MapContent() {
             await nextFrame()
             await nextFrame()
             await nextFrame()
+            if (requestId !== zoomRequestRef.current) return
         }
+
+        if (centerForPanel) await new Promise(resolve => setTimeout(resolve, 350))
+        if (requestId !== zoomRequestRef.current) return
 
         const waitForElement = async (id: string, timeout = 3000): Promise<HTMLElement | null> => {
             const startTime = Date.now()
@@ -228,7 +279,7 @@ function MapContent() {
                     if (element) {
                         clearInterval(checkInterval)
                         resolve(element)
-                    } else if (Date.now() - startTime > timeout) {
+                    } else if (requestId !== zoomRequestRef.current || Date.now() - startTime > timeout) {
                         clearInterval(checkInterval)
                         resolve(null)
                     }
@@ -237,8 +288,10 @@ function MapContent() {
         }
 
         const roomElement = await waitForElement(roomId)
+        if (requestId !== zoomRequestRef.current) return
 
         if (!roomElement) {
+            pinAnimationActiveRef.current = false
             console.error(`Room element ${roomId} not found in DOM after waiting`)
             return
         }
@@ -263,13 +316,17 @@ function MapContent() {
         const minScale = baseScaleRef.current * MIN_SCALE_RATIO
 
         const targetScale = Math.max(minScale, Math.min(
-    								(containerRect.width * 0.4) / originalRoomWidth,
-    								(containerRect.height * 0.4) / originalRoomHeight,
-    								baseScaleRef.current * 3
+    								(containerRect.width * 0.28) / originalRoomWidth,
+    								(containerRect.height * 0.28) / originalRoomHeight,
+    								baseScaleRef.current * 2.2
     							))
 
-        const newX = containerRect.width / 2 - pinMapX * targetScale
-        const newY = containerRect.height / 2 - pinMapY * targetScale
+        // The map viewport itself is resized around the open panel, so its own
+        // center is the only coordinate system needed for pin placement.
+        const targetCenterX = containerRect.width / 2
+        const targetCenterY = containerRect.height / 2
+        const newX = targetCenterX - pinMapX * targetScale
+        const newY = targetCenterY - pinMapY * targetScale
 
         const map = mapRef.current
         const mapRect = map.getBoundingClientRect()
@@ -290,24 +347,34 @@ function MapContent() {
                 ? Math.max(containerRect.height - newMapHeight, Math.min(0, newY))
                 : newY
 
-        if (mapRef.current) {
-            mapRef.current.style.transition = 'transform 0.5s ease-in-out'
-        }
-
+        if (mapRef.current) mapRef.current.style.transition = "transform 420ms cubic-bezier(0.2, 0.75, 0.25, 1)"
         updateScale(targetScale)
         updatePosition({ x: constrainedX, y: constrainedY })
+        pinAnimationTimerRef.current = setTimeout(() => {
+            if (requestId !== zoomRequestRef.current) return
+            pinAnimationActiveRef.current = false
+            pinAnimationTimerRef.current = null
+            if (mapRef.current) mapRef.current.style.transition = ""
+        }, 440)
+    }, [roomLayerCache, activeLayer, isMobile])
 
-        setTimeout(() => {
-            if (mapRef.current) {
-                mapRef.current.style.transition = ''
-            }
-        }, 500)
-    }, [roomLayerCache, activeLayer])
+
 
     const handleSearchSelect = useCallback((roomId: string) => {
         setPinnedRoomId(roomId)
-        zoomToRoomCached(roomId)
-    }, [zoomToRoomCached])
+        const hasDetails = getExhibitionsByRoomId(roomId).length > 0
+
+        if (!hasDetails) {
+            setSelectedRoomId(null)
+            setShowPopup(false)
+            zoomToRoomCached(roomId, false)
+            return
+        }
+
+        setSelectedRoomId(roomId)
+        setShowPopup(true)
+        zoomToRoomCached(roomId, true)
+    }, [getExhibitionsByRoomId, zoomToRoomCached])
 
     const clearUrlParams = useCallback(() => {
         if (typeof window !== 'undefined') {
@@ -330,7 +397,7 @@ function MapContent() {
         const buildCache = async () => {
             const cache = new Map<string, number>()
 
-            for (let layer = 0; layer <= 5; layer++) {
+            for (let layer = 0; layer <= 4; layer++) {
                 setActiveLayer(layer)
                 await new Promise(resolve => setTimeout(resolve, 100))
 
@@ -344,7 +411,7 @@ function MapContent() {
             }
 
             setRoomLayerCache(cache)
-            setActiveLayer(6)
+            setActiveLayer(5)
             setIsScreenModeChanged(true)
 
             await new Promise(resolve => setTimeout(resolve, 100))
@@ -386,9 +453,9 @@ function MapContent() {
             const effectiveWidth = containerRect.width * (1 - MARGIN_RATIO_X * 2)
             const effectiveHeight = containerRect.height * (1 - MARGIN_RATIO_Y * 2)
 
-            const scaleX = (activeLayer === 6 ? containerRect.width : effectiveWidth) / mapRect.width
-            const scaleY = (activeLayer === 6 ? containerRect.height : effectiveHeight) / mapRect.height
-            const newScale = activeLayer === 6
+            const scaleX = (activeLayer === 5 ? containerRect.width : effectiveWidth) / mapRect.width
+            const scaleY = (activeLayer === 5 ? containerRect.height : effectiveHeight) / mapRect.height
+            const newScale = activeLayer === 5
                 ? (containerRect.width >= containerRect.height ? scaleY : scaleX)
                 : Math.min(scaleX, scaleY)
 
@@ -398,6 +465,7 @@ function MapContent() {
                 x: (containerRect.width - mapRect.width * newScale) / 2,
                 y: (containerRect.height - mapRect.height * newScale) / 2,
             })
+            previousViewportSizeRef.current = { width: containerRect.width, height: containerRect.height }
             setIsInitialized(true)
             setIsScreenModeChanged(false)
             return
@@ -408,7 +476,7 @@ function MapContent() {
     			? document.getElementById(pinRoomId)
 			    : null
 
-            const currentZoomRatio = scaleRef.current / baseScaleRef.current
+            const currentZoomRatio = scaleRef.current / Math.max(baseScaleRef.current, 0.001)
 
             const MARGIN_RATIO_X = 0.1
             const MARGIN_RATIO_Y = 0.15
@@ -418,35 +486,54 @@ function MapContent() {
             const mapOriginalWidth = mapRect.width / scaleRef.current
             const mapOriginalHeight = mapRect.height / scaleRef.current
 
-            const scaleX = (activeLayer === 6 ? containerRect.width : effectiveWidth) / mapOriginalWidth
-            const scaleY = (activeLayer === 6 ? containerRect.height : effectiveHeight) / mapOriginalHeight
-            const newBaseScale = activeLayer === 6
+            const scaleX = (activeLayer === 5 ? containerRect.width : effectiveWidth) / mapOriginalWidth
+            const scaleY = (activeLayer === 5 ? containerRect.height : effectiveHeight) / mapOriginalHeight
+            const newBaseScale = activeLayer === 5
                 ? (containerRect.width >= containerRect.height ? scaleY : scaleX)
                 : Math.min(scaleX, scaleY)
 
-            const newScale = activeLayer === 6 ? newBaseScale : newBaseScale * currentZoomRatio
+            const newScale = activeLayer === 5
+                ? newBaseScale
+                : Math.max(newBaseScale * MIN_SCALE_RATIO, Math.min(newBaseScale * 4, newBaseScale * currentZoomRatio))
 
             const newMapWidth = mapOriginalWidth * newScale
             const newMapHeight = mapOriginalHeight * newScale
+            const visibleCenterX = containerRect.width / 2
+            const visibleCenterY = containerRect.height / 2
+            const previousSize = previousViewportSizeRef.current
+            const isViewportResize = viewportResizePendingRef.current && previousSize !== null
 
-            const newX = (containerRect.width - newMapWidth) / 2
-            const newY = (containerRect.height - newMapHeight) / 2
+            // When the panel/browser viewport changes, preserve the map point
+            // that was under the old viewport center instead of recentering
+            // the whole map. This keeps both zoom and the user's focal area.
+            const focalMapX = isViewportResize
+                ? (previousSize!.width / 2 - positionRef.current.x) / scaleRef.current
+                : mapOriginalWidth / 2
+            const focalMapY = isViewportResize
+                ? (previousSize!.height / 2 - positionRef.current.y) / scaleRef.current
+                : mapOriginalHeight / 2
+            const newX = visibleCenterX - focalMapX * newScale
+            const newY = visibleCenterY - focalMapY * newScale
 
-            const left = containerRect.width / 2
-            const top = containerRect.height / 2
-            const bottom = containerRect.height / 2 - newMapHeight
-            const right = containerRect.width / 2 - newMapWidth
-
-            const constrainedX = activeLayer === 6 ? (containerRect.width - newMapWidth) / 2 : (newMapWidth > containerRect.width
-                ? Math.max(right, Math.min(left, newX))
-                : (containerRect.width - newMapWidth) / 2)
-            const constrainedY = activeLayer === 6 ? (containerRect.height - newMapHeight) / 2 : (newMapHeight > containerRect.height
-                ? Math.max(bottom, Math.min(top, newY))
-                : (containerRect.height - newMapHeight) / 2)
+            const getAxisBounds = (viewportSize: number, mapSize: number) => {
+                const overflow = Math.max(0, mapSize - viewportSize)
+                const center = (viewportSize - mapSize) / 2
+                const minimumPanRange = overflow / 2
+                const easingDistance = viewportSize * 0.2
+                const extraMargin = viewportSize * 0.1 * (overflow / (overflow + easingDistance))
+                const range = minimumPanRange + extraMargin
+                return { min: center - range, max: center + range }
+            }
+            const xBounds = getAxisBounds(containerRect.width, newMapWidth)
+            const yBounds = getAxisBounds(containerRect.height, newMapHeight)
+            const constrainedX = Math.max(xBounds.min, Math.min(xBounds.max, newX))
+            const constrainedY = Math.max(yBounds.min, Math.min(yBounds.max, newY))
 
             updateBaseScale(newBaseScale)
             updateScale(newScale)
             updatePosition({ x: constrainedX, y: constrainedY })
+            previousViewportSizeRef.current = { width: containerRect.width, height: containerRect.height }
+            viewportResizePendingRef.current = false
             setIsScreenModeChanged(false)
 
 			let pinMapPosition: { x: number; y: number } | null = null
@@ -470,12 +557,39 @@ function MapContent() {
     			setPinnedRoomMapPosition(pinMapPosition)
 			}
         }
-    }, [isInitialized, isScreenModeChanged])
+    }, [isInitialized, isScreenModeChanged, activeLayer, pinnedRoomId, initialRoomId, showPopup, isMobile])
+
+    // dvh changes as mobile browser chrome expands/collapses. Recalculate map
+    // fitting whenever that changes the actual map viewport dimensions.
+    useEffect(() => {
+        const container = containerRef.current
+        if (!container || typeof ResizeObserver === "undefined") return
+        let resizeTimer: ReturnType<typeof setTimeout> | null = null
+        const observer = new ResizeObserver(() => {
+            if (!isInitialized) return
+            // Ignore intermediate layout frames while the drawer/sheet animates;
+            // use the final viewport size once the layout has settled.
+            if (resizeTimer) clearTimeout(resizeTimer)
+            resizeTimer = setTimeout(() => {
+                const rect = container.getBoundingClientRect()
+                const previous = previousViewportSizeRef.current
+                if (!previous || Math.abs(rect.width - previous.width) > 1 || Math.abs(rect.height - previous.height) > 1) {
+                    viewportResizePendingRef.current = true
+                    setIsScreenModeChanged(true)
+                }
+            }, 100)
+        })
+        observer.observe(container)
+        return () => {
+            observer.disconnect()
+            if (resizeTimer) clearTimeout(resizeTimer)
+        }
+    }, [isInitialized])
 
     useEffect(() => {
-        if (activeLayer < 0 || activeLayer > 5 || !containerRef.current || !mapRef.current) {
-            setShowTopPreview(true)
-            setShowBottomPreview(true)
+        if (activeLayer < 0 || activeLayer > 4 || !containerRef.current || !mapRef.current) {
+            setShowTopNavigation(true)
+            setShowBottomNavigation(true)
             return
         }
 
@@ -484,8 +598,8 @@ function MapContent() {
         const edgeThreshold = 64
         const isZoomedIn = scale / Math.max(baseScale, 0.001) >= 2.4
 
-        setShowTopPreview(!isZoomedIn && mapRect.top - containerRect.top > edgeThreshold)
-        setShowBottomPreview(!isZoomedIn && containerRect.bottom - mapRect.bottom > edgeThreshold)
+        setShowTopNavigation(!isZoomedIn && mapRect.top - containerRect.top > edgeThreshold)
+        setShowBottomNavigation(!isZoomedIn && containerRect.bottom - mapRect.bottom > edgeThreshold)
     }, [activeLayer, position, scale, baseScale])
 
     useEffect(() => {
@@ -494,6 +608,7 @@ function MapContent() {
                 setIsDragging(false)
                 setHasMoved(false)
                 setDragStart({ x: 0, y: 0 })
+                gestureActiveRef.current = false
             }
         }
 
@@ -503,25 +618,39 @@ function MapContent() {
         }
     }, [isMobile, isDragging])
 
+    const clearRoomSelection = useCallback(() => {
+        cancelPinAnimation()
+        touchGestureRef.current.mode = "idle"
+        touchGestureRef.current.moved = false
+        setIsDragging(false); setHasMoved(false); setDragStart({ x: 0, y: 0 })
+        setShowPopup(false); setSelectedRoomId(null); setPinnedRoomId(null)
+        setPinnedRoomMapPosition(null); setSearchResetKey(k => k + 1); clearUrlParams()
+    }, [clearUrlParams, cancelPinAnimation])
+
+
+
+    const isKnownRoom = useCallback((roomId: string) => (
+        roomLayerCache.has(roomId) && Object.prototype.hasOwnProperty.call(roomLabels, roomId)
+    ), [roomLayerCache, roomLabels])
+
     const handleRoomClick = useCallback((roomId: string) => {
+        if (!isKnownRoom(roomId)) return
         const exhs = getExhibitionsByRoomId(roomId)
-        if (exhs.length === 0) return
+        setPinnedRoomId(roomId)
 
-        if (exhs.length === 1 && !isMobile) {
-            window.location.href = `/event/${exhs[0].id}`
-        } else {
-            setSelectedRoomId(roomId)
-            setShowPopup(true)
+        if (exhs.length === 0) {
+            setSelectedRoomId(null)
+            setShowPopup(false)
+            zoomToRoomCached(roomId, false)
+            return
         }
-    }, [getExhibitionsByRoomId, isMobile])
-
-    const handleRoomTouch = useCallback((roomId: string) => {
-        const exhs = getExhibitionsByRoomId(roomId)
-        if (exhs.length === 0) return
 
         setSelectedRoomId(roomId)
         setShowPopup(true)
-    }, [getExhibitionsByRoomId])
+        zoomToRoomCached(roomId, true)
+    }, [getExhibitionsByRoomId, isKnownRoom, zoomToRoomCached])
+
+
 
     useEffect(() => {
         const container = containerRef.current
@@ -529,9 +658,10 @@ function MapContent() {
 
         const handleWheel = (e: WheelEvent) => {
             e.preventDefault()
-            if (activeLayer === 6) return
+            stopMapTransformAnimation()
+            if (activeLayer === 5) return
             const now = Date.now()
-            const isFloor = activeLayer >= 0 && activeLayer <= 5
+            const isFloor = activeLayer >= 0 && activeLayer <= 4
             const bs = baseScaleRef.current
             const minScale = bs * MIN_SCALE_RATIO
             if (isFloor && e.deltaY > 0 && overscrollSettledRef.current && now - overscrollSettledAtRef.current >= 1000) {
@@ -566,9 +696,11 @@ function MapContent() {
         return () => {
             container.removeEventListener('wheel', handleWheel)
         }
-    }, [activeLayer])
+    }, [activeLayer, cancelPinAnimation])
 
     const handleMouseDown = (e: React.MouseEvent) => {
+        if (Date.now() - lastTouchAtRef.current < 800) return
+        stopMapTransformAnimation(true)
         e.preventDefault()
         const pos = positionRef.current
         setDragStart({
@@ -588,7 +720,7 @@ function MapContent() {
                 setMousePos({ x: e.clientX, y: e.clientY })
                 let element: Element | null = e.target as SVGElement
                 while (element && element !== (e.currentTarget as Element)) {
-                    if (element.id && getExhibitionByRoomId(element.id)) {
+                    if (element.id && isKnownRoom(element.id)) {
                         setHoveredRoomId(element.id)
                         return
                     }
@@ -619,10 +751,11 @@ function MapContent() {
     }
 
     const handleMouseUp = (e: React.MouseEvent) => {
+        if (Date.now() - lastTouchAtRef.current < 800) return
         if (!hasMoved) {
             let element: Element | null = document.elementFromPoint(e.clientX, e.clientY)
             while (element && element !== containerRef.current) {
-                if (element.id && getExhibitionByRoomId(element.id)) {
+                if (element.id && isKnownRoom(element.id)) {
                     e.preventDefault()
                     e.stopPropagation()
                     handleRoomClick(element.id)
@@ -635,214 +768,91 @@ function MapContent() {
         setIsDragging(false)
         setHasMoved(false)
         setDragStart({ x: 0, y: 0 })
+        gestureActiveRef.current = false
     }
 
     useEffect(() => {
         const container = containerRef.current
         if (!container) return
-
-        let centerHistory: Array<{ x: number; y: number }> = []
-        const HISTORY_SIZE = 10
-
+        const point = (touch: Touch) => {
+            const rect = container.getBoundingClientRect()
+            return { x: touch.clientX - rect.left, y: touch.clientY - rect.top }
+        }
         const handleTouchStart = (e: TouchEvent) => {
-            if (e.touches.length === 1 || e.touches.length === 2) {
-                const pos = positionRef.current
-                setDragStart({
-                    x: e.touches[0].clientX - pos.x,
-                    y: e.touches[0].clientY - pos.y,
-                })
-                setTouchStartPos({
-                    x: e.touches[0].clientX,
-                    y: e.touches[0].clientY
-                })
-                setIsDragging(false)
-                setHasMoved(false)
-                setPossibleToDrag(true)
-                if (e.touches.length === 1) return
-
-                const touch1 = e.touches[0]
-                const touch2 = e.touches[1]
-                lastTouchDistance.current = Math.hypot(
-                    touch2.clientX - touch1.clientX,
-                    touch2.clientY - touch1.clientY
-                )
-
-                const rect = container.getBoundingClientRect()
-
-                const centerX = (touch1.clientX + touch2.clientX) / 2 - rect.left
-                const centerY = (touch1.clientY + touch2.clientY) / 2 - rect.top
-                lastTouchCenter.current = {x: centerX, y: centerY}
-
-                centerHistory = [{x: centerX, y: centerY}]
-
-                initialPinchScale.current = scaleRef.current
-                initialPinchPosition.current = { x: pos.x, y: pos.y }
-                const pinchMinimum = baseScaleRef.current * MIN_SCALE_RATIO
-                pinchStartedAtMinimumRef.current =
-                    activeLayer >= 0 && activeLayer <= 5 &&
-                    overscrollSettledRef.current &&
-                    scaleRef.current <= pinchMinimum * 1.001
-                pinchHadEffectiveZoomRef.current = false
-            }
+            lastTouchAtRef.current = Date.now()
+            stopMapTransformAnimation(true)
+            const g = touchGestureRef.current
+            if (e.touches.length === 1) {
+                const t = e.touches[0]
+                g.mode = "pan"; g.startX = t.clientX; g.startY = t.clientY
+                g.originX = positionRef.current.x; g.originY = positionRef.current.y; g.moved = false
+            } else if (e.touches.length === 2) {
+                const a=e.touches[0], b=e.touches[1], pa=point(a), pb=point(b)
+                g.mode="pinch"; g.initialScale=scaleRef.current
+                g.initialX=positionRef.current.x; g.initialY=positionRef.current.y
+                g.initialDistance=Math.max(1,Math.hypot(b.clientX-a.clientX,b.clientY-a.clientY))
+                g.initialCenterX=(pa.x+pb.x)/2; g.initialCenterY=(pa.y+pb.y)/2; g.moved=true
+                pinchStartedAtMinimumRef.current=activeLayer<=4 && activeLayer>=0 && overscrollSettledRef.current && scaleRef.current<=baseScaleRef.current*MIN_SCALE_RATIO*1.001
+                pinchHadEffectiveZoomRef.current=false
+            } else g.mode="idle"
         }
-
         const handleTouchMove = (e: TouchEvent) => {
-            if (e.touches.length === 2 && lastTouchDistance.current !== null && lastTouchCenter.current && initialPinchScale.current !== null && initialPinchPosition.current !== null) {
-                if (activeLayer === 6) { e.preventDefault(); return }
-                const touch1 = e.touches[0]
-                const touch2 = e.touches[1]
-                const distance = Math.hypot(
-                    touch2.clientX - touch1.clientX,
-                    touch2.clientY - touch1.clientY
-                )
-
-                const rect = container.getBoundingClientRect()
-
-                const currentCenterX = (touch1.clientX + touch2.clientX) / 2 - rect.left
-                const currentCenterY = (touch1.clientY + touch2.clientY) / 2 - rect.top
-
-                centerHistory.push({ x: currentCenterX, y: currentCenterY })
-                if (centerHistory.length > HISTORY_SIZE) {
-                    centerHistory.shift()
-                }
-
-                const avgCenterX = centerHistory.reduce((sum, c) => sum + c.x, 0) / centerHistory.length
-                const avgCenterY = centerHistory.reduce((sum, c) => sum + c.y, 0) / centerHistory.length
-
-                const minScale = baseScaleRef.current * MIN_SCALE_RATIO
-                const maxScale = baseScaleRef.current * 4
-
-                const scaleRatio = distance / lastTouchDistance.current
-                const rawScale = Math.min(maxScale, initialPinchScale.current * scaleRatio)
-                if (rawScale > minScale * 1.001) {
-                    pinchHadEffectiveZoomRef.current = true
-                    overscrollSettledRef.current = false
-                }
-                if (
-                    activeLayer >= 0 && activeLayer <= 5 &&
-                    pinchStartedAtMinimumRef.current &&
-                    !pinchHadEffectiveZoomRef.current &&
-                    rawScale < minScale * 0.999
-                ) {
-                    enter3D()
-                    e.preventDefault()
-                    return
-                }
-                const newScale = activeLayer >= 0 && activeLayer <= 5
-                    ? rubberBandScale(rawScale, minScale)
-                    : Math.max(minScale, rawScale)
-
-                const centerDeltaX = avgCenterX - lastTouchCenter.current.x
-                const centerDeltaY = avgCenterY - lastTouchCenter.current.y
-
-                const beforeX = (lastTouchCenter.current.x - initialPinchPosition.current.x) / initialPinchScale.current
-                const beforeY = (lastTouchCenter.current.y - initialPinchPosition.current.y) / initialPinchScale.current
-
-                const newX = lastTouchCenter.current.x - beforeX * newScale + centerDeltaX
-                const newY = lastTouchCenter.current.y - beforeY * newScale + centerDeltaY
-
-                const constrained = constrainPosition(newX, newY)
-
-                setIsDragging(true)
-                updatePosition(constrained)
-                updateScale(newScale)
-                e.preventDefault();
-            } else if (e.touches.length === 1 && (dragStart.x !== 0 || dragStart.y !== 0 || isDragging)) {
-                const moveDistance = Math.hypot(
-                    e.touches[0].clientX - touchStartPos.x,
-                    e.touches[0].clientY - touchStartPos.y
-                )
-                if (moveDistance > 5) {
-                    setIsDragging(true)
-                    e.preventDefault();
-                    setHasMoved(true)
-                    const newX = e.touches[0].clientX - dragStart.x
-                    const newY = e.touches[0].clientY - dragStart.y
-
-                    const constrained = constrainPosition(newX, newY)
-                    updatePosition(constrained)
-                }
+            const g=touchGestureRef.current
+            if(g.mode==="pinch" && e.touches.length>=2) {
+                const a=e.touches[0], b=e.touches[1], pa=point(a), pb=point(b)
+                const cx=(pa.x+pb.x)/2, cy=(pa.y+pb.y)/2
+                const distance=Math.max(1,Math.hypot(b.clientX-a.clientX,b.clientY-a.clientY))
+                const min=baseScaleRef.current*MIN_SCALE_RATIO
+                const raw=Math.min(baseScaleRef.current*4,g.initialScale*distance/g.initialDistance)
+                if(raw>min*1.001){pinchHadEffectiveZoomRef.current=true;overscrollSettledRef.current=false}
+                if(activeLayer>=0&&activeLayer<=4&&pinchStartedAtMinimumRef.current&&!pinchHadEffectiveZoomRef.current&&raw<min*0.999){enter3D();e.preventDefault();return}
+                const next=activeLayer>=0&&activeLayer<=4?rubberBandScale(raw,min):Math.max(min,raw)
+                const ax=(g.initialCenterX-g.initialX)/g.initialScale, ay=(g.initialCenterY-g.initialY)/g.initialScale
+                updatePosition(constrainPosition(cx-ax*next,cy-ay*next));updateScale(next);g.moved=true;setIsDragging(true);e.preventDefault();return
+            }
+            if(g.mode==="pan"&&e.touches.length===1){
+                const t=e.touches[0],dx=t.clientX-g.startX,dy=t.clientY-g.startY
+                if(Math.hypot(dx,dy)>5){g.moved=true;setIsDragging(true);updatePosition(constrainPosition(g.originX+dx,g.originY+dy));e.preventDefault()}
             }
         }
-
         const handleTouchEnd = (e: TouchEvent) => {
-            if (e.touches.length < 2) {
-                lastTouchDistance.current = null
-                lastTouchCenter.current = null
-                initialPinchScale.current = null
-                initialPinchPosition.current = null
-                pinchStartedAtMinimumRef.current = false
-                pinchHadEffectiveZoomRef.current = false
-                centerHistory = []
-
-                if (e.touches.length === 1) {
-                    const pos = positionRef.current
-                    setDragStart({
-                        x: e.touches[0].clientX - pos.x,
-                        y: e.touches[0].clientY - pos.y,
-                    })
-                    setTouchStartPos({
-                        x: e.touches[0].clientX,
-                        y: e.touches[0].clientY
-                    })
-                    setIsDragging(true)
-                    setHasMoved(true)
-                    setPossibleToDrag(true)
-                } else {
-                    setPossibleToDrag(false)
-                }
+            const g=touchGestureRef.current
+            if (e.type === "touchcancel") { g.mode="idle"; g.moved=false; pinchStartedAtMinimumRef.current=false; pinchHadEffectiveZoomRef.current=false; setIsDragging(false); gestureActiveRef.current=false; return }
+            if(e.touches.length===1){
+                const t=e.touches[0];g.mode="pan";g.startX=t.clientX;g.startY=t.clientY
+                g.originX=positionRef.current.x;g.originY=positionRef.current.y;g.moved=true
+                return
             }
-
-            if (e.touches.length === 0) {
-                if (activeLayer >= 0 && activeLayer <= 5 && scaleRef.current < baseScaleRef.current * MIN_SCALE_RATIO) {
-                    snapZoomToMinimum()
-                }
-                if (!hasMoved && possibleToDrag) {
-                    const touch = e.changedTouches[0]
-                    let current: Element | null = document.elementFromPoint(touch.clientX, touch.clientY)
-                    while (current && current !== containerRef.current) {
-                        if (current.id && getExhibitionByRoomId(current.id)) {
-                            e.preventDefault()
-                            e.stopPropagation()
-                            handleRoomTouch(current.id)
-                            break
-                        }
-                        current = current.parentElement
-                    }
-                }
-                setIsDragging(false)
-                setHasMoved(false)
-                setDragStart({ x: 0, y: 0 })
-                setPossibleToDrag(false)
+            if(e.touches.length>1)return
+            if(activeLayer>=0&&activeLayer<=4&&scaleRef.current<baseScaleRef.current*MIN_SCALE_RATIO)snapZoomToMinimum()
+            if(!g.moved&&e.changedTouches.length){
+                const t=e.changedTouches[0];let el:Element|null=document.elementFromPoint(t.clientX,t.clientY)
+                while(el&&el!==container){if(el.id&&isKnownRoom(el.id)){handleRoomClick(el.id);break}el=el.parentElement}
             }
+            g.mode="idle";g.moved=false;setIsDragging(false);gestureActiveRef.current=false
+            pinchStartedAtMinimumRef.current=false;pinchHadEffectiveZoomRef.current=false
         }
-
-        container.addEventListener('touchstart', handleTouchStart, { passive: false })
-        container.addEventListener('touchmove', handleTouchMove, { passive: false })
-        container.addEventListener('touchend', handleTouchEnd, { passive: false })
-
-        return () => {
-            container.removeEventListener('touchstart', handleTouchStart)
-            container.removeEventListener('touchmove', handleTouchMove)
-            container.removeEventListener('touchend', handleTouchEnd)
-        }
-    }, [isDragging, dragStart, touchStartPos, hasMoved, possibleToDrag, getExhibitionByRoomId, handleRoomClick, handleRoomTouch, activeLayer])
-
+        container.addEventListener("touchstart",handleTouchStart,{passive:false})
+        container.addEventListener("touchmove",handleTouchMove,{passive:false})
+        container.addEventListener("touchend",handleTouchEnd,{passive:false})
+        container.addEventListener("touchcancel",handleTouchEnd,{passive:false})
+        return()=>{container.removeEventListener("touchstart",handleTouchStart);container.removeEventListener("touchmove",handleTouchMove);container.removeEventListener("touchend",handleTouchEnd);container.removeEventListener("touchcancel",handleTouchEnd)}
+    },[activeLayer,getExhibitionByRoomId,isKnownRoom,handleRoomClick,zoomToRoomCached,cancelPinAnimation])
     const selectedExhibitions = selectedRoomId ? getExhibitionsByRoomId(selectedRoomId) : []
+    const selectedRoomLabelData = selectedRoomId ? roomLabels[selectedRoomId] : undefined
+    const selectedRoomLabel = typeof selectedRoomLabelData === "string"
+        ? selectedRoomLabelData
+        : selectedRoomLabelData?.label || selectedRoomId || ""
     const hoveredExhibitions  = hoveredRoomId  ? getExhibitionsByRoomId(hoveredRoomId)  : []
 
     return (
-        <div className="w-full max-w-7xl mx-auto h-[calc(100dvh-100px)] md:h-[calc(100dvh-84px)] flex flex-col">
-            <div className="w-full px-4 py-3 bg-card border-b h-16 border-accent-light shrink-0 flex items-center gap-3">
+        <div className="relative isolate w-full max-w-7xl mx-auto h-[calc(100dvh-128px)] md:h-[calc(100dvh-84px)] flex flex-col overflow-hidden">
+            <div className="relative z-50 w-full px-4 py-3 h-16 shrink-0 flex items-center gap-3">
                 <div className="flex-1 min-w-0"><MapSearch
                     onSelectRoom={handleSearchSelect}
-                    onRemoveSelect={() => {
-                        setPinnedRoomId(null)
-                        setPinnedRoomMapPosition(null)
-                        clearUrlParams()
-                    }}
-                    roomLabels={roomLabels}
-                    pinnedRoomId={pinnedRoomId}
+                    onRemoveSelect={clearRoomSelection}
+                    roomLabels={availableRoomLabels}
+                    resetKey={searchResetKey}
                     exhibitions={nonePerformanceEvents}
                 /></div>
                 <div className="shrink-0">
@@ -852,27 +862,28 @@ function MapContent() {
                         { label: "本館2階(別館1階)", icon: <><code>2F</code></>, onClick: () => selectFloor(2) },
                         { label: "本館3階(別館2階)", icon: <><code>3F</code></>, onClick: () => selectFloor(3) },
                         { label: "本館4階(別館3階)", icon: <><code>4F</code></>, onClick: () => selectFloor(4) },
-                        { label: "別館4階", icon: <><code>別館4F</code></>, onClick: () => selectFloor(5) },
-                        { label: "立体図", icon: <>3D</>, onClick: () => selectFloor(6) },
-                        { label: "広域図", icon: <>WIDE</>, onClick: () => selectFloor(7) },
+                        { label: "広域図", icon: <></>, onClick: () => selectFloor(5) },
                     ]} buttonLabel={"Layers"}/>
                 </div>
             </div>
 
             <div
-                className="w-full flex-1 min-h-0 overflow-hidden relative bg-card border-y border-accent-light"
+                className="w-full flex-1 min-h-0 overflow-hidden relative bg-card touch-none"
                 ref={containerRef}
                 onMouseDown={handleMouseDown}
                 onMouseMove={handleMouseMove}
                 onMouseUp={handleMouseUp}
                 onMouseLeave={() => {
                     setIsDragging(false)
+                    gestureActiveRef.current = false
                     setHasMoved(false)
                     if (!isMobile)
                         setHoveredRoomId(null)
                 }}
                 style={{
-                    touchAction: isDragging ? 'none' : 'pan-x pan-y',
+                    touchAction: 'none',
+                    flex: isMobile && showPopup && selectedRoomId ? "0 0 calc(100% - 58dvh - 64px)" : "1 1 0%",
+                    width: !isMobile && showPopup && selectedRoomId ? "calc(100% - min(24rem, 40vw))" : "100%",
                     cursor: !isMobile && hoveredRoomId && hoveredExhibitions.length > 0 ? "pointer" : (isDragging ? 'grabbing' : 'default'),
                 }}
             >
@@ -887,16 +898,16 @@ function MapContent() {
 
                 <div
                     ref={mapRef}
-                    className="transition-all w-fit h-fit"
+                    className="w-fit h-fit"
                     style={{
                         userSelect: 'none',
                         transform: `translate(${position.x}px, ${position.y}px) scale(${scale})`,
                         transformOrigin: '0 0',
-                        transition: isDragging ? "none" : (isZoomSnapping || is3DTransitioning ? "transform 400ms ease-out" : "none"),
+                        transition: gestureActiveRef.current || isDragging ? "none" : (isZoomSnapping || is3DTransitioning ? "transform 400ms ease-out" : "none"),
                         opacity: isLoadingCache ? 0.3 : 1,
                     }}
                     onClick={(e) => {
-                        if (activeLayer !== 6) return
+                        if (activeLayer !== 5) return
                         let group: Element | null = e.target as Element
                         while (group && group !== e.currentTarget) {
                             const match = group.id.match(/^_([0-4])$/)
@@ -909,15 +920,15 @@ function MapContent() {
                     }}
                 >
                     <div
-                        className="relative w-fit h-fit"
+                        className="relative w-fit h-fit p-10"
                         style={{ transform: `translateY(${floorSlideOffset}px)`, transition: floorSlideReady ? "transform 260ms ease-out" : "none" }}
                     >
-                        {activeLayer === 6 ? (
+                        {activeLayer === 5 ? (
                             <div className="relative w-fit h-fit">
-                                <MapSVG layer={6} />
+                                <MapSVG layer={5} />
                             </div>
                         ) : (
-                            <div style={{ transform: activeLayer >= 0 && activeLayer <= 5 ? "skewX(-10deg)" : "none", transformOrigin: "center center" }}>
+                            <div style={{ transform: activeLayer >= 0 && activeLayer <= 4 ? "skewX(-10deg)" : "none", transformOrigin: "center center" }}>
                                 <MapSVG layer={activeLayer} />
                             </div>
                         )}
@@ -944,45 +955,33 @@ function MapContent() {
                     )}
                 </div>
 
-                {activeLayer >= 0 && activeLayer <= 5 && (
+                {activeLayer >= 0 && activeLayer <= 4 && (
                     <div className="absolute inset-0 z-20 overflow-hidden pointer-events-none">
-                        {activeLayer < 5 && (
-                            <div
-                                className="absolute inset-x-0 top-0 h-16 overflow-hidden flex justify-center"
-                                style={{ transform: showTopPreview ? "translateY(0)" : "translateY(-100%)", transition: "transform 180ms ease-out" }}
-                            >
-                                <div className="w-56 h-28" style={{ transform: "translateY(-40px) skewX(-10deg)", transformOrigin: "center", filter: "grayscale(1) brightness(1.6) contrast(0.4)" }}>
-                                    <MapSVG layer={activeLayer + 1} />
-                                </div>
-                            </div>
-                        )}
-                        {activeLayer > 0 && (
-                            <div
-                                className="absolute inset-x-0 bottom-0 h-16 overflow-hidden flex justify-center"
-                                style={{ transform: showBottomPreview ? "translateY(0)" : "translateY(100%)", transition: "transform 180ms ease-out" }}
-                            >
-                                <div className="w-56 h-28" style={{ transform: "translateY(40px) skewX(-10deg)", transformOrigin: "center", filter: "grayscale(1) brightness(1.6) contrast(0.4)" }}>
-                                    <MapSVG layer={activeLayer - 1} />
-                                </div>
-                            </div>
-                        )}
-                        {activeLayer < 5 && (
+                        {activeLayer < 4 && (
                             <button type="button" onClick={() => selectFloor(activeLayer + 1)}
-                                className="pointer-events-auto absolute inset-x-0 top-0 h-16 bg-transparent text-xs font-bold text-foreground"
-                                style={{ transform: showTopPreview ? "translateY(0)" : "translateY(-100%)", transition: "transform 180ms ease-out" }}
-                                aria-label="上の階へ">{activeLayer + 1}F</button>
+                                className="pointer-events-auto absolute left-1/2 top-3 -translate-x-1/2 inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-foreground shadow-md backdrop-blur-sm whitespace-nowrap"
+                                style={{ transform: showTopNavigation ? "translate(-50%, 0)" : "translate(-50%, -150%)", transition: "transform 180ms ease-out" }}
+                                aria-label={`上の階（${activeLayer + 1}F）へ`}>
+                                <ChevronUp className="h-4 w-4" />
+                                <span>上の階へ</span>
+                                <span className="opacity-60">{activeLayer + 1}F</span>
+                            </button>
                         )}
                         {activeLayer > 0 && (
                             <button type="button" onClick={() => selectFloor(activeLayer - 1)}
-                                className="pointer-events-auto absolute inset-x-0 bottom-0 h-16 bg-transparent text-xs font-bold text-foreground"
-                                style={{ transform: showBottomPreview ? "translateY(0)" : "translateY(100%)", transition: "transform 180ms ease-out" }}
-                                aria-label="下の階へ">{activeLayer - 1}F</button>
+                                className="pointer-events-auto absolute left-1/2 bottom-3 -translate-x-1/2 inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-foreground shadow-md backdrop-blur-sm whitespace-nowrap"
+                                style={{ transform: showBottomNavigation ? "translate(-50%, 0)" : "translate(-50%, 150%)", transition: "transform 180ms ease-out" }}
+                                aria-label={`下の階（${activeLayer - 1}F）へ`}>
+                                <ChevronDown className="h-4 w-4" />
+                                <span>下の階へ</span>
+                                <span className="opacity-60">{activeLayer - 1}F</span>
+                            </button>
                         )}
                     </div>
                 )}
 
             </div>
-
+{/*
             {!isMobile && hoveredRoomId && hoveredExhibitions.length > 0 && (
                 <div
                     className="fixed p-6 bg-card border border-accent-light z-60 pointer-events-none"
@@ -1019,103 +1018,46 @@ function MapContent() {
                     )}
                 </div>
             )}
+*/}
 
             <div
-                className={`fixed inset-0 backdrop-blur-xs bg-black/75 flex items-center justify-center z-60 p-4 transition-opacity
-                ${showPopup && selectedExhibitions.length > 0
-                    ? 'opacity-100'
-                    : 'opacity-0 pointer-events-none'}`}
-                onClick={(e) => {
-                    if (e.target === e.currentTarget) {
-                        setShowPopup(false)
-                        setSelectedRoomId(null)
-                    }
-                }}
-                onTouchEnd={(e) => { e.stopPropagation() }}
+                ref={detailPanelRef}
+                className={`map-detail-panel absolute z-[70] bg-card shadow-2xl overflow-y-auto overscroll-contain transition-transform duration-300 ease-out
+                    left-0 right-0 bottom-0 h-[58dvh] max-h-[58dvh] rounded-t-2xl border-t border-accent-light
+                    md:left-auto md:top-16 md:bottom-0 md:h-[calc(100%-4rem)] md:max-h-none md:w-[min(24rem,40vw)] md:rounded-none md:rounded-l-2xl md:border-t-0 md:border-l
+                    ${showPopup && selectedRoomId ? 'visible translate-y-0 md:translate-x-0' : 'translate-y-full md:translate-y-0 md:translate-x-full pointer-events-none'}`}
+                aria-hidden={!showPopup || !selectedRoomId}
+                onTouchStart={(e) => e.stopPropagation()}
+                onTouchMove={(e) => e.stopPropagation()}
+                onTouchEnd={(e) => e.stopPropagation()}
+                onWheel={(e) => e.stopPropagation()}
             >
-                <div
-                    className="bg-card border border-accent-light p-8 max-w-md w-full"
-                    onClick={(e) => e.stopPropagation()}
-                >
-                    {selectedExhibitions.length === 1 ? (
-                        <>
-                            <div className="flex justify-between items-start mb-6">
-                                <h2 className="text-2xl font-bold">{selectedExhibitions[0].name}</h2>
-                                <button
-                                    onClick={() => { setShowPopup(false); setSelectedRoomId(null) }}
-                                    className="text-2xl font-bold opacity-50 hover:opacity-100"
-                                >×</button>
-                            </div>
-                            <p className="text-muted-foreground mb-8">{selectedExhibitions[0].description.split('\n').map((line, index)=>(
-                                <span key={`${line}-${index}`}>
-                                    {line}
-                                    <br/>
-                                </span>
-                            ))}</p>
-                            {selectedExhibitions[0].id != "" && (
-                                <Link
-                                    href={`/event/${selectedExhibitions[0].id}`}
-                                    className="w-full bg-primary text-background py-3 font-bold hover:opacity-90 transition-opacity text-center block mb-4"
-                                >
-                                    詳細を見る
-                                </Link>
-                            )}
-                            <button
-                                onClick={() => { setShowPopup(false); setSelectedRoomId(null) }}
-                                className="w-full bg-card border border-accent-light py-3 font-bold hover:bg-accent-light transition-colors text-center"
-                            >
-                                閉じる
-                            </button>
-                        </>
-                    ) : (
-                        <>
-                            <div className="flex justify-between items-start mb-6">
-                                <h2 className="text-xl font-bold">この部屋のイベント</h2>
-                                <button
-                                    onClick={() => { setShowPopup(false); setSelectedRoomId(null) }}
-                                    className="text-2xl font-bold opacity-50 hover:opacity-100"
-                                >×</button>
-                            </div>
-                            <div className="space-y-3 mb-4">
-                                {selectedExhibitions.map(exh => exh.id != "" && (
-                                    <Link
-                                        key={exh.id}
-                                        href={`/event/${exh.id}`}
-                                        className="w-full bg-primary text-background px-5 py-3 font-bold hover:opacity-90 transition-opacity block mb-4"
-                                    >
-                                        <p className="font-bold mb-1">{exh.name}</p>
-                                        <p className="text-sm">{exh.description.split('\n').map((line, index)=>(
-                                            <span key={`${line}-${index}`}>
-                                                {line}
-                                                <br/>
-                                            </span>
-                                        ))}</p>
+                {selectedRoomId && (
+                    <div className="p-5 md:p-6">
+                        <div className="flex justify-between items-start gap-4 mb-5">
+                            <h2 className="text-xl md:text-2xl font-bold">{selectedExhibitions.length === 1 ? selectedExhibitions[0].name : selectedExhibitions.length > 1 ? "詳細" : selectedRoomLabel}</h2>
+                            <button onClick={clearRoomSelection} className="shrink-0 text-2xl font-bold opacity-50 hover:opacity-100" aria-label="閉じる">×</button>
+                        </div>
+                        {selectedExhibitions.length === 1 ? (
+                            <>
+                                <p className="text-muted-foreground mb-6 whitespace-pre-wrap">{selectedExhibitions[0].description}</p>
+                                {selectedExhibitions[0].id !== "" && <Link href={`/event/${selectedExhibitions[0].id}`} className="w-full bg-primary text-background py-3 font-bold hover:opacity-90 transition-opacity text-center block">詳細を見る</Link>}
+                            </>
+                        ) : (
+                            <div className="space-y-3">
+                                {selectedExhibitions.map(exh => exh.id !== "" ? (
+                                    <Link key={exh.id} href={`/event/${exh.id}`} className="w-full bg-primary text-background px-5 py-3 font-bold hover:opacity-90 transition-opacity block">
+                                        <p className="font-bold mb-1">{exh.name}</p><p className="text-sm font-normal whitespace-pre-wrap">{exh.description}</p>
                                     </Link>
-                                ))}
-                                {selectedExhibitions.map(exh => exh.id == "" && (
-                                    <div
-                                        key={"no-id" + exh.roomId}
-                                        className="block bg-card border border-accent-light px-5 py-4 transition-colors"
-                                    >
-                                        <p className="font-bold mb-1">{exh.name}</p>
-                                        <p className="text-sm text-muted-foreground">{exh.description.split('\n').map((line, index)=>(
-                                            <span key={`${line}-${index}`}>
-                                                {line}
-                                                <br/>
-                                            </span>
-                                        ))}</p>
+                                ) : (
+                                    <div key={"no-id" + exh.roomId} className="bg-card border border-accent-light px-5 py-4">
+                                        <p className="font-bold mb-1">{exh.name}</p><p className="text-sm text-muted-foreground whitespace-pre-wrap">{exh.description}</p>
                                     </div>
                                 ))}
                             </div>
-                            <button
-                                onClick={() => { setShowPopup(false); setSelectedRoomId(null) }}
-                                className="w-full bg-card border border-accent-light py-3 font-bold hover:bg-accent-light transition-colors text-center"
-                            >
-                                閉じる
-                            </button>
-                        </>
-                    )}
-                </div>
+                        )}
+                    </div>
+                )}
             </div>
         </div>
     )

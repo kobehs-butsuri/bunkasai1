@@ -27,7 +27,7 @@ export function ActionMenuButton({       index,
     const [open, setOpen] = useState(false)
 
     const menuButton = (
-        <Button variant="outline" size="default" aria-label={buttonLabel}>
+        <Button variant="outline" size="default" aria-label={buttonLabel} className={"rounded-none"}>
             <div className={"flex gap-1 items-center"}>
                 {items[index].label}
                 <Layers className="h-5 w-5" />
