@@ -194,7 +194,7 @@ function MapContent() {
         }
     }
 
-    const zoomToRoomCached = useCallback(async (roomId: string) => {
+    const zoomToRoomCached = useCallback(async (roomId: string, centerForPanel = false) => {
         if (!mapRef.current || !containerRef.current) return
 
         const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
@@ -274,7 +274,7 @@ function MapContent() {
     								baseScaleRef.current * 3
     							))
 
-        const panelRect = showPopup ? detailPanelRef.current?.getBoundingClientRect() : undefined
+        const panelRect = centerForPanel ? detailPanelRef.current?.getBoundingClientRect() : undefined
         const targetCenterX = panelRect && !isMobile ? (panelRect.left - containerRect.left) / 2 : containerRect.width / 2
         const targetCenterY = panelRect && isMobile ? (panelRect.top - containerRect.top) / 2 : containerRect.height / 2
         const newX = targetCenterX - pinMapX * targetScale
@@ -311,7 +311,7 @@ function MapContent() {
                 mapRef.current.style.transition = ''
             }
         }, 500)
-    }, [roomLayerCache, activeLayer, isMobile, showPopup])
+    }, [roomLayerCache, activeLayer, isMobile])
 
     const handleSearchSelect = useCallback((roomId: string) => {
         setPinnedRoomId(roomId)
@@ -323,7 +323,7 @@ function MapContent() {
             setSelectedRoomId(null)
             setShowPopup(false)
         }
-        zoomToRoomCached(roomId)
+        zoomToRoomCached(roomId, roomExhibitions.length > 0)
     }, [zoomToRoomCached, nonePerformanceEvents])
 
     const clearUrlParams = useCallback(() => {
@@ -545,7 +545,7 @@ function MapContent() {
         setSelectedRoomId(roomId)
         setShowPopup(true)
         setPinnedRoomId(roomId)
-        zoomToRoomCached(roomId)
+        zoomToRoomCached(roomId, true)
     }, [getExhibitionsByRoomId, zoomToRoomCached])
 
     const handleRoomTouch = useCallback((roomId: string) => {
