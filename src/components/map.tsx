@@ -3,9 +3,7 @@ import Map1F from "@/map/map-1f.svg"
 import Map2F from "@/map/map-2f.svg"
 import Map3F from "@/map/map-3f.svg"
 import Map4F from "@/map/map-4f.svg"
-import Map5F from "@/map/map-5f.svg"
 import Map3D from "@/map/map-3d.svg"
-import MapWide from "@/map/map-wide.svg"
 
 interface MapProps {
     layer?: number
@@ -30,13 +28,7 @@ export function MapSVG({ layer = 0 }: MapProps) {
                     <Map4F className={"w-100"} />
                 )}
                 { layer === 5 && (
-                    <Map5F className={"w-100"} />
-                )}
-                { layer === 6 && (
                     <Map3D className={"w-100"} />
-                )}
-                { layer === 7 && (
-                    <MapWide className={"w-100"} />
                 )}
             </div>
         </>
