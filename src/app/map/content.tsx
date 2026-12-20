@@ -827,10 +827,10 @@ function MapContent() {
                     >
                         {activeLayer === 6 ? (
                             <div className="relative w-fit h-fit">
-                                <div className="opacity-[0.18]" style={{ transform: "translateY(96px) skewX(-10deg)", transformOrigin: "center" }}><MapSVG layer={0} /></div>
+                                <div style={{ transform: "translateY(96px) skewX(-10deg)", transformOrigin: "center", filter: "grayscale(1) brightness(1.6) contrast(0.4)" }}><MapSVG layer={0} /></div>
                                 {[1, 2, 3, 4, 5].map((layer) => (
-                                    <div key={layer} className="absolute inset-0 opacity-[0.18]"
-                                        style={{ transform: `translateY(${(layer >= 4 ? -96 : 96 - layer * 48)}px) skewX(-10deg)`, transformOrigin: "center center" }}>
+                                    <div key={layer} className="absolute inset-0"
+                                        style={{ transform: `translateY(${(layer >= 4 ? -96 : 96 - layer * 48)}px) skewX(-10deg)`, transformOrigin: "center center", filter: "grayscale(1) brightness(1.6) contrast(0.4)" }}>
                                         <MapSVG layer={layer} />
                                     </div>
                                 ))}
@@ -879,20 +879,20 @@ function MapContent() {
                     <div className="absolute inset-0 z-20 overflow-hidden pointer-events-none">
                         {activeLayer < 5 && (
                             <div
-                                className="absolute inset-x-0 top-0 h-16 overflow-hidden opacity-20 flex justify-center"
+                                className="absolute inset-x-0 top-0 h-16 overflow-hidden flex justify-center"
                                 style={{ transform: showTopPreview ? "translateY(0)" : "translateY(-100%)", transition: "transform 180ms ease-out" }}
                             >
-                                <div className="w-56 h-28" style={{ transform: "translateY(-40px) skewX(-10deg)", transformOrigin: "center" }}>
+                                <div className="w-56 h-28" style={{ transform: "translateY(-40px) skewX(-10deg)", transformOrigin: "center", filter: "grayscale(1) brightness(1.6) contrast(0.4)" }}>
                                     <MapSVG layer={activeLayer + 1} />
                                 </div>
                             </div>
                         )}
                         {activeLayer > 0 && (
                             <div
-                                className="absolute inset-x-0 bottom-0 h-16 overflow-hidden opacity-20 flex justify-center"
+                                className="absolute inset-x-0 bottom-0 h-16 overflow-hidden flex justify-center"
                                 style={{ transform: showBottomPreview ? "translateY(0)" : "translateY(100%)", transition: "transform 180ms ease-out" }}
                             >
-                                <div className="w-56 h-28" style={{ transform: "translateY(40px) skewX(-10deg)", transformOrigin: "center" }}>
+                                <div className="w-56 h-28" style={{ transform: "translateY(40px) skewX(-10deg)", transformOrigin: "center", filter: "grayscale(1) brightness(1.6) contrast(0.4)" }}>
                                     <MapSVG layer={activeLayer - 1} />
                                 </div>
                             </div>
