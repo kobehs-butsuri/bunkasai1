@@ -385,8 +385,12 @@ function MapContent() {
             const bottom = -newMapHeight + containerRect.height - MARGIN_Y
             const right = -newMapWidth + containerRect.width - MARGIN_X
 
-            const constrainedX = Math.max(right, Math.min(left, newX))
-            const constrainedY = Math.max(bottom, Math.min(top, newY))
+            const constrainedX = newMapWidth > containerRect.width - MARGIN_X * 2
+                ? Math.max(right, Math.min(left, newX))
+                : newX
+            const constrainedY = newMapHeight > containerRect.height - MARGIN_Y * 2
+                ? Math.max(bottom, Math.min(top, newY))
+                : newY
 
             updateBaseScale(newBaseScale)
             updateScale(newScale)
