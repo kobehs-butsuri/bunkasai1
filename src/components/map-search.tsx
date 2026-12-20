@@ -47,7 +47,6 @@ interface MapSearchProps {
     onSelectRoom: (roomId: string) => void
     onRemoveSelect: () => void
     roomLabels: Record<string, string | RoomData>
-    pinnedRoomId: string | null
     resetKey: number
     exhibitions: (ExhibitionData | OtherEventData)[]
 }
@@ -56,7 +55,6 @@ export function MapSearch({
                               onSelectRoom,
                               onRemoveSelect,
                               roomLabels,
-                              pinnedRoomId,
                               resetKey,
                               exhibitions
                           }: MapSearchProps) {
