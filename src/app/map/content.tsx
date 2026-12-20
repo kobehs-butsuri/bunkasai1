@@ -949,7 +949,7 @@ function MapContent() {
                 onTouchEnd={(e) => e.stopPropagation()}
                 onWheel={(e) => e.stopPropagation()}
             >
-                {selectedExhibitions.length > 0 && (
+                {selectedRoomId && (
                     <div className="p-5 md:p-6">
                         <div className="flex justify-between items-start gap-4 mb-5">
                             <h2 className="text-xl md:text-2xl font-bold">{selectedExhibitions.length === 1 ? selectedExhibitions[0].name : selectedExhibitions.length > 1 ? "この部屋のイベント" : selectedRoomLabel}</h2>
