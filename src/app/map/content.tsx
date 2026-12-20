@@ -470,14 +470,14 @@ function MapContent() {
     }, [isInitialized, isScreenModeChanged])
 
     useEffect(() => {
-        if (activeLayer !== 6 || !mapRef.current) {
+        const mapElement = mapRef.current
+        if (activeLayer !== 6 || !mapElement) {
             setFloorLabels([])
             floorLabelsRef.current = []
             return
         }
         const updateLabels = () => {
-            const map = mapRef.current
-            if (!map) return
+            const map = mapElement
             const mapRect = map.getBoundingClientRect()
             const currentScale = scaleRef.current || 1
             const floors = [
@@ -505,7 +505,7 @@ function MapContent() {
         }
         updateLabels()
         const observer = new ResizeObserver(updateLabels)
-        observer.observe(mapRef.current)
+        observer.observe(mapElement)
         return () => observer.disconnect()
     }, [activeLayer, isInitialized, scale])
 
