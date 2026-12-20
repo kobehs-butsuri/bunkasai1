@@ -358,23 +358,7 @@ function MapContent() {
         }, 440)
     }, [roomLayerCache, activeLayer, isMobile])
 
-    const pinRoomWithoutOpeningDetails = useCallback(async (roomId: string) => {
-        // Keep the current map viewport unchanged; only place a pin over the room.
-        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
-        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
-        const roomElement = document.getElementById(roomId)
-        const container = containerRef.current
-        if (!roomElement || !container) return
 
-        const containerRect = container.getBoundingClientRect()
-        const roomRect = roomElement.getBoundingClientRect()
-        const pinX = roomRect.left + roomRect.width / 2 - containerRect.left
-        const pinY = roomRect.top + roomRect.height / 2 - containerRect.top
-        setPinnedRoomMapPosition({
-            x: (pinX - positionRef.current.x) / scaleRef.current,
-            y: (pinY - positionRef.current.y) / scaleRef.current,
-        })
-    }, [])
 
     const handleSearchSelect = useCallback((roomId: string) => {
         setPinnedRoomId(roomId)
@@ -383,14 +367,14 @@ function MapContent() {
         if (!hasDetails) {
             setSelectedRoomId(null)
             setShowPopup(false)
-            pinRoomWithoutOpeningDetails(roomId)
+            zoomToRoomCached(roomId, false)
             return
         }
 
         setSelectedRoomId(roomId)
         setShowPopup(true)
         zoomToRoomCached(roomId, true)
-    }, [getExhibitionsByRoomId, pinRoomWithoutOpeningDetails, zoomToRoomCached])
+    }, [getExhibitionsByRoomId, zoomToRoomCached])
 
     const clearUrlParams = useCallback(() => {
         if (typeof window !== 'undefined') {
@@ -657,14 +641,14 @@ function MapContent() {
         if (exhs.length === 0) {
             setSelectedRoomId(null)
             setShowPopup(false)
-            pinRoomWithoutOpeningDetails(roomId)
+            zoomToRoomCached(roomId, false)
             return
         }
 
         setSelectedRoomId(roomId)
         setShowPopup(true)
         zoomToRoomCached(roomId, true)
-    }, [getExhibitionsByRoomId, isKnownRoom, pinRoomWithoutOpeningDetails, zoomToRoomCached])
+    }, [getExhibitionsByRoomId, isKnownRoom, zoomToRoomCached])
 
 
 
