@@ -94,10 +94,12 @@
     html {
         scrollbar-gutter: stable;
         overflow-y: scroll;
+        overflow-x: clip;
         background: var(--background) !important;
     }
     body {
         @apply bg-background text-foreground;
+        overflow-x: clip;
         overflow-wrap: anywhere;
         line-break: strict;
         background: var(--background) !important;
