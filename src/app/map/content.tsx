@@ -315,15 +315,9 @@ function MapContent() {
 
     const handleSearchSelect = useCallback((roomId: string) => {
         setPinnedRoomId(roomId)
-        const roomExhibitions = nonePerformanceEvents.filter(event => event.roomId === roomId)
-        if (roomExhibitions.length > 0) {
-            setSelectedRoomId(roomId)
-            setShowPopup(true)
-        } else {
-            setSelectedRoomId(null)
-            setShowPopup(false)
-        }
-        zoomToRoomCached(roomId, roomExhibitions.length > 0)
+        setSelectedRoomId(roomId)
+        setShowPopup(true)
+        zoomToRoomCached(roomId, true)
     }, [zoomToRoomCached, nonePerformanceEvents])
 
     const clearUrlParams = useCallback(() => {
@@ -863,6 +857,10 @@ function MapContent() {
     }, [isDragging, dragStart, touchStartPos, hasMoved, possibleToDrag, getExhibitionByRoomId, handleRoomClick, handleRoomTouch, activeLayer])
 
     const selectedExhibitions = selectedRoomId ? getExhibitionsByRoomId(selectedRoomId) : []
+    const selectedRoomLabelData = selectedRoomId ? roomLabels[selectedRoomId] : undefined
+    const selectedRoomLabel = typeof selectedRoomLabelData === "string"
+        ? selectedRoomLabelData
+        : selectedRoomLabelData?.label || selectedRoomId || ""
     const hoveredExhibitions  = hoveredRoomId  ? getExhibitionsByRoomId(hoveredRoomId)  : []
 
     return (
@@ -1057,8 +1055,8 @@ function MapContent() {
                 className={`map-detail-panel absolute z-40 bg-card shadow-2xl overflow-y-auto transition-transform duration-300 ease-out
                     left-0 right-0 bottom-0 max-h-[58%] rounded-t-2xl border-t border-accent-light
                     md:left-auto md:top-0 md:bottom-0 md:right-0 md:max-h-none md:h-full md:w-[min(24rem,40%)] md:rounded-none md:rounded-l-2xl md:border-t-0 md:border-l
-                    ${showPopup && selectedExhibitions.length > 0 ? 'translate-y-0 md:translate-x-0' : 'translate-y-full md:translate-y-0 md:translate-x-full pointer-events-none'}`}
-                aria-hidden={!showPopup || selectedExhibitions.length === 0}
+                    ${showPopup && selectedRoomId ? 'translate-y-0 md:translate-x-0' : 'translate-y-full md:translate-y-0 md:translate-x-full pointer-events-none'}`}
+                aria-hidden={!showPopup || !selectedRoomId}
                 onTouchStart={(e) => e.stopPropagation()}
                 onTouchMove={(e) => e.stopPropagation()}
                 onTouchEnd={(e) => e.stopPropagation()}
@@ -1067,10 +1065,12 @@ function MapContent() {
                 {selectedExhibitions.length > 0 && (
                     <div className="p-5 md:p-6">
                         <div className="flex justify-between items-start gap-4 mb-5">
-                            <h2 className="text-xl md:text-2xl font-bold">{selectedExhibitions.length === 1 ? selectedExhibitions[0].name : "この部屋のイベント"}</h2>
+                            <h2 className="text-xl md:text-2xl font-bold">{selectedExhibitions.length === 1 ? selectedExhibitions[0].name : selectedExhibitions.length > 1 ? "この部屋のイベント" : selectedRoomLabel}</h2>
                             <button onClick={() => { setShowPopup(false); setSelectedRoomId(null) }} className="shrink-0 text-2xl font-bold opacity-50 hover:opacity-100" aria-label="閉じる">×</button>
                         </div>
-                        {selectedExhibitions.length === 1 ? (
+                        {selectedExhibitions.length === 0 ? (
+                            <p className="text-muted-foreground">この部屋のイベント情報はありません。</p>
+                        ) : selectedExhibitions.length === 1 ? (
                             <>
                                 <p className="text-muted-foreground mb-6 whitespace-pre-wrap">{selectedExhibitions[0].description}</p>
                                 {selectedExhibitions[0].id !== "" && <Link href={`/event/${selectedExhibitions[0].id}`} className="w-full bg-primary text-background py-3 font-bold hover:opacity-90 transition-opacity text-center block">詳細を見る</Link>}
