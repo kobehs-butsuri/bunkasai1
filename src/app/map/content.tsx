@@ -52,6 +52,7 @@ function MapContent() {
     const [possibleToDrag, setPossibleToDrag] = useState(false)
     const containerRef = useRef<HTMLDivElement>(null)
     const mapRef = useRef<HTMLDivElement>(null)
+    const detailPanelRef = useRef<HTMLDivElement>(null)
     const lastTouchDistance = useRef<number | null>(null)
     const lastTouchCenter = useRef<{ x: number; y: number } | null>(null)
     const initialPinchScale = useRef<number | null>(null)
@@ -273,8 +274,11 @@ function MapContent() {
     								baseScaleRef.current * 3
     							))
 
-        const newX = containerRect.width / 2 - pinMapX * targetScale
-        const newY = containerRect.height / 2 - pinMapY * targetScale
+        const panelRect = detailPanelRef.current?.getBoundingClientRect()
+        const targetCenterX = panelRect && !isMobile ? (panelRect.left - containerRect.left) / 2 : containerRect.width / 2
+        const targetCenterY = panelRect && isMobile ? (panelRect.top - containerRect.top) / 2 : containerRect.height / 2
+        const newX = targetCenterX - pinMapX * targetScale
+        const newY = targetCenterY - pinMapY * targetScale
 
         const map = mapRef.current
         const mapRect = map.getBoundingClientRect()
@@ -307,12 +311,20 @@ function MapContent() {
                 mapRef.current.style.transition = ''
             }
         }, 500)
-    }, [roomLayerCache, activeLayer])
+    }, [roomLayerCache, activeLayer, isMobile])
 
     const handleSearchSelect = useCallback((roomId: string) => {
         setPinnedRoomId(roomId)
+        const roomExhibitions = nonePerformanceEvents.filter(event => event.roomId === roomId)
+        if (roomExhibitions.length > 0) {
+            setSelectedRoomId(roomId)
+            setShowPopup(true)
+        } else {
+            setSelectedRoomId(null)
+            setShowPopup(false)
+        }
         zoomToRoomCached(roomId)
-    }, [zoomToRoomCached])
+    }, [zoomToRoomCached, nonePerformanceEvents])
 
     const clearUrlParams = useCallback(() => {
         if (typeof window !== 'undefined') {
@@ -511,22 +523,20 @@ function MapContent() {
     const handleRoomClick = useCallback((roomId: string) => {
         const exhs = getExhibitionsByRoomId(roomId)
         if (exhs.length === 0) return
-
-        if (exhs.length === 1 && !isMobile) {
-            window.location.href = `/event/${exhs[0].id}`
-        } else {
-            setSelectedRoomId(roomId)
-            setShowPopup(true)
-        }
-    }, [getExhibitionsByRoomId, isMobile])
+        setSelectedRoomId(roomId)
+        setShowPopup(true)
+        setPinnedRoomId(roomId)
+        zoomToRoomCached(roomId)
+    }, [getExhibitionsByRoomId, zoomToRoomCached])
 
     const handleRoomTouch = useCallback((roomId: string) => {
         const exhs = getExhibitionsByRoomId(roomId)
         if (exhs.length === 0) return
-
         setSelectedRoomId(roomId)
         setShowPopup(true)
-    }, [getExhibitionsByRoomId])
+        setPinnedRoomId(roomId)
+        zoomToRoomCached(roomId)
+    }, [getExhibitionsByRoomId, zoomToRoomCached])
 
     useEffect(() => {
         const container = containerRef.current
@@ -1024,101 +1034,40 @@ function MapContent() {
             )}
 
             <div
-                className={`fixed inset-0 backdrop-blur-xs bg-black/75 flex items-center justify-center z-60 p-4 transition-opacity
-                ${showPopup && selectedExhibitions.length > 0
-                    ? 'opacity-100'
-                    : 'opacity-0 pointer-events-none'}`}
-                onClick={(e) => {
-                    if (e.target === e.currentTarget) {
-                        setShowPopup(false)
-                        setSelectedRoomId(null)
-                    }
-                }}
-                onTouchEnd={(e) => { e.stopPropagation() }}
+                ref={detailPanelRef}
+                className={`absolute z-40 bg-card shadow-2xl overflow-y-auto transition-transform duration-300 ease-out
+                    left-0 right-0 bottom-0 max-h-[58%] rounded-t-2xl border-t border-accent-light
+                    md:left-auto md:top-0 md:bottom-0 md:right-0 md:max-h-none md:h-full md:w-[min(24rem,40%)] md:rounded-none md:rounded-l-2xl md:border-t-0 md:border-l
+                    ${showPopup && selectedExhibitions.length > 0 ? 'translate-y-0 md:translate-x-0' : 'translate-y-full md:translate-y-0 md:translate-x-full pointer-events-none'}`}
+                aria-hidden={!showPopup || selectedExhibitions.length === 0}
+                onTouchEnd={(e) => e.stopPropagation()}
             >
-                <div
-                    className="bg-card border border-accent-light p-8 max-w-md w-full"
-                    onClick={(e) => e.stopPropagation()}
-                >
-                    {selectedExhibitions.length === 1 ? (
-                        <>
-                            <div className="flex justify-between items-start mb-6">
-                                <h2 className="text-2xl font-bold">{selectedExhibitions[0].name}</h2>
-                                <button
-                                    onClick={() => { setShowPopup(false); setSelectedRoomId(null) }}
-                                    className="text-2xl font-bold opacity-50 hover:opacity-100"
-                                >×</button>
-                            </div>
-                            <p className="text-muted-foreground mb-8">{selectedExhibitions[0].description.split('\n').map((line, index)=>(
-                                <span key={`${line}-${index}`}>
-                                    {line}
-                                    <br/>
-                                </span>
-                            ))}</p>
-                            {selectedExhibitions[0].id != "" && (
-                                <Link
-                                    href={`/event/${selectedExhibitions[0].id}`}
-                                    className="w-full bg-primary text-background py-3 font-bold hover:opacity-90 transition-opacity text-center block mb-4"
-                                >
-                                    詳細を見る
-                                </Link>
-                            )}
-                            <button
-                                onClick={() => { setShowPopup(false); setSelectedRoomId(null) }}
-                                className="w-full bg-card border border-accent-light py-3 font-bold hover:bg-accent-light transition-colors text-center"
-                            >
-                                閉じる
-                            </button>
-                        </>
-                    ) : (
-                        <>
-                            <div className="flex justify-between items-start mb-6">
-                                <h2 className="text-xl font-bold">この部屋のイベント</h2>
-                                <button
-                                    onClick={() => { setShowPopup(false); setSelectedRoomId(null) }}
-                                    className="text-2xl font-bold opacity-50 hover:opacity-100"
-                                >×</button>
-                            </div>
-                            <div className="space-y-3 mb-4">
-                                {selectedExhibitions.map(exh => exh.id != "" && (
-                                    <Link
-                                        key={exh.id}
-                                        href={`/event/${exh.id}`}
-                                        className="w-full bg-primary text-background px-5 py-3 font-bold hover:opacity-90 transition-opacity block mb-4"
-                                    >
-                                        <p className="font-bold mb-1">{exh.name}</p>
-                                        <p className="text-sm">{exh.description.split('\n').map((line, index)=>(
-                                            <span key={`${line}-${index}`}>
-                                                {line}
-                                                <br/>
-                                            </span>
-                                        ))}</p>
+                {selectedExhibitions.length > 0 && (
+                    <div className="p-5 md:p-6">
+                        <div className="flex justify-between items-start gap-4 mb-5">
+                            <h2 className="text-xl md:text-2xl font-bold">{selectedExhibitions.length === 1 ? selectedExhibitions[0].name : "この部屋のイベント"}</h2>
+                            <button onClick={() => { setShowPopup(false); setSelectedRoomId(null) }} className="shrink-0 text-2xl font-bold opacity-50 hover:opacity-100" aria-label="閉じる">×</button>
+                        </div>
+                        {selectedExhibitions.length === 1 ? (
+                            <>
+                                <p className="text-muted-foreground mb-6 whitespace-pre-wrap">{selectedExhibitions[0].description}</p>
+                                {selectedExhibitions[0].id !== "" && <Link href={`/event/${selectedExhibitions[0].id}`} className="w-full bg-primary text-background py-3 font-bold hover:opacity-90 transition-opacity text-center block">詳細を見る</Link>}
+                            </>
+                        ) : (
+                            <div className="space-y-3">
+                                {selectedExhibitions.map(exh => exh.id !== "" ? (
+                                    <Link key={exh.id} href={`/event/${exh.id}`} className="w-full bg-primary text-background px-5 py-3 font-bold hover:opacity-90 transition-opacity block">
+                                        <p className="font-bold mb-1">{exh.name}</p><p className="text-sm font-normal whitespace-pre-wrap">{exh.description}</p>
                                     </Link>
-                                ))}
-                                {selectedExhibitions.map(exh => exh.id == "" && (
-                                    <div
-                                        key={"no-id" + exh.roomId}
-                                        className="block bg-card border border-accent-light px-5 py-4 transition-colors"
-                                    >
-                                        <p className="font-bold mb-1">{exh.name}</p>
-                                        <p className="text-sm text-muted-foreground">{exh.description.split('\n').map((line, index)=>(
-                                            <span key={`${line}-${index}`}>
-                                                {line}
-                                                <br/>
-                                            </span>
-                                        ))}</p>
+                                ) : (
+                                    <div key={"no-id" + exh.roomId} className="bg-card border border-accent-light px-5 py-4">
+                                        <p className="font-bold mb-1">{exh.name}</p><p className="text-sm text-muted-foreground whitespace-pre-wrap">{exh.description}</p>
                                     </div>
                                 ))}
                             </div>
-                            <button
-                                onClick={() => { setShowPopup(false); setSelectedRoomId(null) }}
-                                className="w-full bg-card border border-accent-light py-3 font-bold hover:bg-accent-light transition-colors text-center"
-                            >
-                                閉じる
-                            </button>
-                        </>
-                    )}
-                </div>
+                        )}
+                    </div>
+                )}
             </div>
         </div>
     )
