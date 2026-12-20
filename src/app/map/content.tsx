@@ -300,9 +300,10 @@ function MapContent() {
     								baseScaleRef.current * 2.2
     							))
 
-        const panelRect = centerForPanel ? detailPanelRef.current?.getBoundingClientRect() : undefined
-        const targetCenterX = panelRect && !isMobile ? (panelRect.left - containerRect.left) / 2 : containerRect.width / 2
-        const targetCenterY = panelRect && isMobile ? (panelRect.top - containerRect.top) / 2 : containerRect.height / 2
+        // The map viewport itself is resized around the open panel, so its own
+        // center is the only coordinate system needed for pin placement.
+        const targetCenterX = containerRect.width / 2
+        const targetCenterY = containerRect.height / 2
         const newX = targetCenterX - pinMapX * targetScale
         const newY = targetCenterY - pinMapY * targetScale
 
@@ -463,13 +464,10 @@ function MapContent() {
             const newMapWidth = mapOriginalWidth * newScale
             const newMapHeight = mapOriginalHeight * newScale
 
-            const panelRect = showPopup ? detailPanelRef.current?.getBoundingClientRect() : undefined
-            const visibleCenterX = panelRect && !isMobile
-                ? (panelRect.left - containerRect.left) / 2
-                : containerRect.width / 2
-            const visibleCenterY = panelRect && isMobile
-                ? (panelRect.top - containerRect.top) / 2
-                : containerRect.height / 2
+            // Refit to the resized map viewport; do not let the panel's
+            // animation geometry compete with map positioning.
+            const visibleCenterX = containerRect.width / 2
+            const visibleCenterY = containerRect.height / 2
             const newX = visibleCenterX - newMapWidth / 2
             const newY = visibleCenterY - newMapHeight / 2
 
@@ -582,6 +580,7 @@ function MapContent() {
 
         const handleWheel = (e: WheelEvent) => {
             e.preventDefault()
+            if (pinAnimationActiveRef.current) cancelPinAnimation()
             if (activeLayer === 5) return
             const now = Date.now()
             const isFloor = activeLayer >= 0 && activeLayer <= 4
@@ -619,7 +618,7 @@ function MapContent() {
         return () => {
             container.removeEventListener('wheel', handleWheel)
         }
-    }, [activeLayer])
+    }, [activeLayer, cancelPinAnimation])
 
     const handleMouseDown = (e: React.MouseEvent) => {
         if (Date.now() - lastTouchAtRef.current < 800) return
@@ -957,7 +956,7 @@ function MapContent() {
                 className={`map-detail-panel fixed z-[70] bg-card shadow-2xl overflow-y-auto overscroll-contain transition-transform duration-300 ease-out
                     left-0 right-0 bottom-0 h-[58dvh] max-h-[58dvh] rounded-t-2xl border-t border-accent-light
                     md:left-auto md:top-16 md:bottom-0 md:h-[calc(100dvh-4rem)] md:max-h-none md:w-[min(24rem,40vw)] md:rounded-none md:rounded-l-2xl md:border-t-0 md:border-l
-                    ${showPopup && selectedRoomId ? 'visible translate-y-0 md:translate-x-0' : 'invisible translate-y-full md:translate-y-0 md:translate-x-full pointer-events-none'}`}
+                    ${showPopup && selectedRoomId ? 'visible translate-y-0 md:translate-x-0' : 'translate-y-full md:translate-y-0 md:translate-x-full pointer-events-none'}`}
                 aria-hidden={!showPopup || !selectedRoomId}
                 onTouchStart={(e) => e.stopPropagation()}
                 onTouchMove={(e) => e.stopPropagation()}
