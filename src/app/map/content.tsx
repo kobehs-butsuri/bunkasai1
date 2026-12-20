@@ -92,8 +92,9 @@ function MapContent() {
         setPinnedRoomId(null)
         setPinnedRoomMapPosition(null)
         clearUrlParams()
-        if (layer !== activeLayer && layer >= 0 && layer <= 5 && activeLayer >= 0 && activeLayer <= 5) {
-            setFloorSlideOffset(layer > activeLayer ? 28 : -28)
+        if (layer !== activeLayer && layer >= 0 && layer <= 5) {
+            const direction = activeLayer === 6 ? (layer >= 3 ? 1 : -1) : (layer > activeLayer ? 1 : -1)
+            setFloorSlideOffset(direction * 28)
             requestAnimationFrame(() => requestAnimationFrame(() => setFloorSlideOffset(0)))
         } else {
             setFloorSlideOffset(0)
@@ -329,65 +330,21 @@ function MapContent() {
         if (containerRect.width === 0 || containerRect.height === 0) return
 
         if (!isInitialized) {
-            const targetElement = null
-
-            if (!targetElement) {
-                const MARGIN_RATIO_X = 0.1
-                const MARGIN_RATIO_Y = 0.15
-                const effectiveWidth = containerRect.width * (1 - MARGIN_RATIO_X * 2)
-                const effectiveHeight = containerRect.height * (1 - MARGIN_RATIO_Y * 2)
-
-                const scaleX = effectiveWidth / mapRect.width
-                const scaleY = effectiveHeight / mapRect.height
-                const newScale = Math.min(scaleX, scaleY)
-
-                updateBaseScale(newScale)
-
-                const centerX = (containerRect.width - mapRect.width * newScale) / 2
-                const centerY = (containerRect.height - mapRect.height * newScale) / 2
-                updateScale(newScale)
-                updatePosition({ x: centerX, y: centerY })
-                setIsInitialized(true)
-                setIsScreenModeChanged(false)
-                return
-            }
-
             const MARGIN_RATIO_X = 0.1
             const MARGIN_RATIO_Y = 0.15
             const effectiveWidth = containerRect.width * (1 - MARGIN_RATIO_X * 2)
             const effectiveHeight = containerRect.height * (1 - MARGIN_RATIO_Y * 2)
 
-            const svgEl = mapRef.current?.querySelector('svg')
-            const viewBox = svgEl?.viewBox?.baseVal
-            const bbox = (targetElement as unknown as SVGGraphicsElement).getBBox?.()
-
-            let relX: number, relY: number, relW: number, relH: number
-
-            if (bbox && viewBox) {
-                const logicalToDOM = mapRect.width / viewBox.width
-                relX = bbox.x * logicalToDOM
-                relY = bbox.y * logicalToDOM
-                relW = bbox.width * logicalToDOM
-                relH = bbox.height * logicalToDOM
-            } else {
-                const targetRect = targetElement.getBoundingClientRect()
-                relX = targetRect.left - mapRect.left
-                relY = targetRect.top - mapRect.top
-                relW = targetRect.width
-                relH = targetRect.height
-            }
-
-            const scaleX = effectiveWidth / relW
-            const scaleY = effectiveHeight / relH
+            const scaleX = effectiveWidth / mapRect.width
+            const scaleY = effectiveHeight / mapRect.height
             const newScale = Math.min(scaleX, scaleY)
 
             updateBaseScale(newScale)
-
-            const centerX = containerRect.width / 2 - (relX + relW / 2) * newScale
-            const centerY = containerRect.height / 2 - (relY + relH / 2) * newScale
-
             updateScale(newScale)
-            updatePosition({ x: centerX, y: centerY })
+            updatePosition({
+                x: (containerRect.width - mapRect.width * newScale) / 2,
+                y: (containerRect.height - mapRect.height * newScale) / 2,
+            })
             setIsInitialized(true)
             setIsScreenModeChanged(false)
             return
@@ -840,23 +797,23 @@ function MapContent() {
                     >
                         {activeLayer === 6 ? (
                             <div className="relative w-fit h-fit">
-                                <div className="opacity-[0.18]" style={{ transform: "skewX(-10deg)", transformOrigin: "center" }}><MapSVG layer={0} /></div>
+                                <div className="opacity-[0.18]" style={{ transform: "translateY(68px) skewX(-10deg)", transformOrigin: "center" }}><MapSVG layer={0} /></div>
                                 {[1, 2, 3, 4, 5].map((layer) => (
                                     <div key={layer} className="absolute inset-0 opacity-[0.18]"
-                                        style={{ transform: `translateY(${-layer * 34}px) skewX(-10deg)`, transformOrigin: "center center" }}>
+                                        style={{ transform: `translateY(${(layer >= 4 ? -68 : 68 - layer * 34)}px) skewX(-10deg)`, transformOrigin: "center center" }}>
                                         <MapSVG layer={layer} />
                                     </div>
                                 ))}
                                 {[0, 1, 2, 3, 4].map((layer) => (
                                     <button key={layer} type="button" onClick={() => selectFloor(layer)}
                                         className="absolute z-30 -translate-x-1/2 rounded-md border border-foreground/30 bg-background/95 px-3 py-1.5 text-base font-bold text-foreground shadow-lg whitespace-nowrap"
-                                        style={{ left: "50%", top: `${8 - layer * 34}px`, transform: `translate(-50%, -50%) scale(${1 / scale})` }}>
+                                        style={{ left: "50%", top: `${8 + (layer >= 4 ? -68 : 68 - layer * 34)}px`, transform: `translate(-50%, -50%) scale(${1 / scale})` }}>
                                         {layer}F
                                     </button>
                                 ))}
                                 <button type="button" onClick={() => selectFloor(5)}
                                     className="absolute z-30 rounded-md border border-foreground/30 bg-background/95 px-3 py-1.5 text-base font-bold text-foreground shadow-lg whitespace-nowrap"
-                                    style={{ left: "68%", top: `${8 - 4 * 34}px`, transform: `translate(-50%, -50%) scale(${1 / scale})` }}>
+                                    style={{ left: "68%", top: "-60px", transform: `translate(-50%, -50%) scale(${1 / scale})` }}>
                                     別館4F
                                 </button>
                             </div>
