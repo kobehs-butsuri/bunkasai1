@@ -419,9 +419,6 @@ function MapContent() {
             const newX = (containerRect.width - newMapWidth) / 2
             const newY = (containerRect.height - newMapHeight) / 2
 
-            const MARGIN_X = containerRect.width * MARGIN_RATIO_X
-            const MARGIN_Y = containerRect.height * MARGIN_RATIO_Y
-
             const left = containerRect.width / 2
             const top = containerRect.height / 2
             const bottom = containerRect.height / 2 - newMapHeight
