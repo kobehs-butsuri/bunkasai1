@@ -616,14 +616,44 @@ function MapContent() {
         setPinnedRoomMapPosition(null); setSearchResetKey(k => k + 1); clearUrlParams()
     }, [clearUrlParams, cancelPinAnimation])
 
+    const pinRoomWithoutOpeningDetails = useCallback(async (roomId: string) => {
+        // Keep the current map viewport unchanged; only place a pin over the room.
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+        const roomElement = document.getElementById(roomId)
+        const container = containerRef.current
+        if (!roomElement || !container) return
+
+        const containerRect = container.getBoundingClientRect()
+        const roomRect = roomElement.getBoundingClientRect()
+        const pinX = roomRect.left + roomRect.width / 2 - containerRect.left
+        const pinY = roomRect.top + roomRect.height / 2 - containerRect.top
+        setPinnedRoomMapPosition({
+            x: (pinX - positionRef.current.x) / scaleRef.current,
+            y: (pinY - positionRef.current.y) / scaleRef.current,
+        })
+    }, [])
+
+    const isKnownRoom = useCallback((roomId: string) => (
+        roomLayerCache.has(roomId) && Object.prototype.hasOwnProperty.call(roomLabels, roomId)
+    ), [roomLayerCache, roomLabels])
+
     const handleRoomClick = useCallback((roomId: string) => {
+        if (!isKnownRoom(roomId)) return
         const exhs = getExhibitionsByRoomId(roomId)
-        if (exhs.length === 0) return
+        setPinnedRoomId(roomId)
+
+        if (exhs.length === 0) {
+            setSelectedRoomId(null)
+            setShowPopup(false)
+            pinRoomWithoutOpeningDetails(roomId)
+            return
+        }
+
         setSelectedRoomId(roomId)
         setShowPopup(true)
-        setPinnedRoomId(roomId)
         zoomToRoomCached(roomId, true)
-    }, [getExhibitionsByRoomId, zoomToRoomCached])
+    }, [getExhibitionsByRoomId, isKnownRoom, pinRoomWithoutOpeningDetails, zoomToRoomCached])
 
 
 
@@ -695,7 +725,7 @@ function MapContent() {
                 setMousePos({ x: e.clientX, y: e.clientY })
                 let element: Element | null = e.target as SVGElement
                 while (element && element !== (e.currentTarget as Element)) {
-                    if (element.id && getExhibitionByRoomId(element.id)) {
+                    if (element.id && isKnownRoom(element.id)) {
                         setHoveredRoomId(element.id)
                         return
                     }
@@ -730,7 +760,7 @@ function MapContent() {
         if (!hasMoved) {
             let element: Element | null = document.elementFromPoint(e.clientX, e.clientY)
             while (element && element !== containerRef.current) {
-                if (element.id && getExhibitionByRoomId(element.id)) {
+                if (element.id && isKnownRoom(element.id)) {
                     e.preventDefault()
                     e.stopPropagation()
                     handleRoomClick(element.id)
@@ -812,7 +842,7 @@ function MapContent() {
         container.addEventListener("touchend",handleTouchEnd,{passive:false})
         container.addEventListener("touchcancel",handleTouchEnd,{passive:false})
         return()=>{container.removeEventListener("touchstart",handleTouchStart);container.removeEventListener("touchmove",handleTouchMove);container.removeEventListener("touchend",handleTouchEnd);container.removeEventListener("touchcancel",handleTouchEnd)}
-    },[activeLayer,getExhibitionByRoomId,zoomToRoomCached,cancelPinAnimation])
+    },[activeLayer,getExhibitionByRoomId,isKnownRoom,handleRoomClick,zoomToRoomCached,cancelPinAnimation])
     const selectedExhibitions = selectedRoomId ? getExhibitionsByRoomId(selectedRoomId) : []
     const selectedRoomLabelData = selectedRoomId ? roomLabels[selectedRoomId] : undefined
     const selectedRoomLabel = typeof selectedRoomLabelData === "string"
