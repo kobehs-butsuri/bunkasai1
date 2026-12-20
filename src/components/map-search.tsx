@@ -48,6 +48,7 @@ interface MapSearchProps {
     onRemoveSelect: () => void
     roomLabels: Record<string, string | RoomData>
     pinnedRoomId: string | null
+    resetKey: number
     exhibitions: (ExhibitionData | OtherEventData)[]
 }
 
@@ -56,6 +57,7 @@ export function MapSearch({
                               onRemoveSelect,
                               roomLabels,
                               pinnedRoomId,
+                              resetKey,
                               exhibitions
                           }: MapSearchProps) {
 
@@ -163,14 +165,12 @@ export function MapSearch({
                 href: link.href
             }))
 
-    const displayQuery = useMemo(() => {
-        if (query !== "") return query
+    const displayQuery = query
 
-        if (!pinnedRoomId) return ""
-
-        const data = roomLabels[pinnedRoomId]
-        return typeof data === "string" ? data : data?.label || ""
-    }, [query, pinnedRoomId, roomLabels])
+    useEffect(() => {
+        setQuery("")
+        setIsOpen(false)
+    }, [resetKey])
 
     useEffect(() => {
         const handleClickOutside = (e: MouseEvent) => {
@@ -188,8 +188,9 @@ export function MapSearch({
     }, [])
 
     const handleSelect = (roomId: string) => {
+        const data = roomLabels[roomId]
+        setQuery(typeof data === "string" ? data : data?.label || roomId)
         onSelectRoom(roomId)
-        setQuery("")
         setIsOpen(false)
     }
 
