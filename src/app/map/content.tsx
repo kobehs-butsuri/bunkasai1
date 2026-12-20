@@ -554,7 +554,7 @@ function MapContent() {
         setSelectedRoomId(roomId)
         setShowPopup(true)
         setPinnedRoomId(roomId)
-        zoomToRoomCached(roomId)
+        zoomToRoomCached(roomId, true)
     }, [getExhibitionsByRoomId, zoomToRoomCached])
 
     useEffect(() => {
