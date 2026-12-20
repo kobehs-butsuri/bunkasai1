@@ -550,6 +550,9 @@ function MapContent() {
 
     const clearRoomSelection = useCallback(() => {
         zoomRequestRef.current++
+        touchGestureRef.current.mode = "idle"
+        touchGestureRef.current.moved = false
+        setIsDragging(false); setHasMoved(false); setDragStart({ x: 0, y: 0 })
         setShowPopup(false); setSelectedRoomId(null); setPinnedRoomId(null)
         setPinnedRoomMapPosition(null); setSearchResetKey(k => k + 1); clearUrlParams()
     }, [clearUrlParams])
@@ -726,7 +729,7 @@ function MapContent() {
         }
         const handleTouchEnd = (e: TouchEvent) => {
             const g=touchGestureRef.current
-            if (e.type === "touchcancel") { g.mode="idle"; g.moved=false; setIsDragging(false); return }
+            if (e.type === "touchcancel") { g.mode="idle"; g.moved=false; pinchStartedAtMinimumRef.current=false; pinchHadEffectiveZoomRef.current=false; setIsDragging(false); return }
             if(e.touches.length===1){
                 const t=e.touches[0];g.mode="pan";g.startX=t.clientX;g.startY=t.clientY
                 g.originX=positionRef.current.x;g.originY=positionRef.current.y;g.moved=true
