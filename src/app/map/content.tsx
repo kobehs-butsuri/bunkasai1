@@ -73,6 +73,7 @@ function MapContent() {
     const pinchStartedAtMinimumRef = useRef(false)
     const pinchHadEffectiveZoomRef = useRef(false)
     const lastTouchAtRef = useRef(0)
+    const zoomRequestRef = useRef(0)
     const touchGestureRef = useRef({ mode: "idle" as "idle" | "pan" | "pinch", startX: 0, startY: 0, originX: 0, originY: 0, moved: false, initialScale: 1, initialX: 0, initialY: 0, initialDistance: 0, initialCenterX: 0, initialCenterY: 0 })
 
     const nonePerformanceEvents = useMemo(() => {
@@ -200,6 +201,7 @@ function MapContent() {
     }
 
     const zoomToRoomCached = useCallback(async (roomId: string, centerForPanel = false) => {
+        const requestId = ++zoomRequestRef.current
         if (!mapRef.current || !containerRef.current) return
 
         const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
@@ -766,7 +768,7 @@ function MapContent() {
             </div>
 
             <div
-                className="w-full flex-1 min-h-0 overflow-hidden relative bg-card border-y border-accent-light"
+                className="w-full flex-1 min-h-0 overflow-hidden relative bg-card border-y border-accent-light touch-none"
                 ref={containerRef}
                 onMouseDown={handleMouseDown}
                 onMouseMove={handleMouseMove}
