@@ -461,10 +461,10 @@ function MapContent() {
             const bottom = visibleCenterY - newMapHeight
             const right = visibleCenterX - newMapWidth
 
-            const constrainedX = activeLayer === 5 ? (containerRect.width - newMapWidth) / 2 : (newMapWidth > containerRect.width
+            const constrainedX = activeLayer === 5 ? visibleCenterX - newMapWidth / 2 : (newMapWidth > containerRect.width
                 ? Math.max(right, Math.min(left, newX))
                 : (containerRect.width - newMapWidth) / 2)
-            const constrainedY = activeLayer === 5 ? (containerRect.height - newMapHeight) / 2 : (newMapHeight > containerRect.height
+            const constrainedY = activeLayer === 5 ? visibleCenterY - newMapHeight / 2 : (newMapHeight > containerRect.height
                 ? Math.max(bottom, Math.min(top, newY))
                 : (containerRect.height - newMapHeight) / 2)
 
