@@ -62,6 +62,8 @@ function MapContent() {
     const [activeLayer, setActiveLayer] = useState(6)
     const [floorSlideOffset, setFloorSlideOffset] = useState(0)
     const [floorSlideReady, setFloorSlideReady] = useState(false)
+    const [showTopPreview, setShowTopPreview] = useState(true)
+    const [showBottomPreview, setShowBottomPreview] = useState(true)
 
     const nonePerformanceEvents = useMemo(() => {
         return [
@@ -94,7 +96,7 @@ function MapContent() {
         setPinnedRoomMapPosition(null)
         clearUrlParams()
         if (layer !== activeLayer && layer >= 0 && layer <= 5) {
-            const direction = activeLayer === 6 ? (layer >= 3 ? 1 : -1) : (layer > activeLayer ? 1 : -1)
+            const direction = activeLayer === 6 ? (layer >= 3 ? -1 : 1) : (layer > activeLayer ? -1 : 1)
             setFloorSlideReady(false)
             setFloorSlideOffset(direction * 28)
             requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -127,8 +129,8 @@ function MapContent() {
         const right = -mapWidth + containerRect.width / 2
         const bottom = -mapHeight + containerRect.height / 2
 
-        const marginX = containerRect.width * 0.1
-        const marginYMax = containerRect.height * 2 / 3
+        const marginX = containerRect.width * 0.04
+        const marginYMax = containerRect.height * 0.18
 
         const constrainedX = Math.max(
             right - marginX,
@@ -427,6 +429,21 @@ function MapContent() {
     }, [isInitialized, isScreenModeChanged])
 
     useEffect(() => {
+        if (activeLayer < 0 || activeLayer > 5 || !containerRef.current || !mapRef.current) {
+            setShowTopPreview(true)
+            setShowBottomPreview(true)
+            return
+        }
+
+        const containerRect = containerRef.current.getBoundingClientRect()
+        const mapRect = mapRef.current.getBoundingClientRect()
+        const edgeThreshold = 64
+
+        setShowTopPreview(mapRect.top - containerRect.top > edgeThreshold)
+        setShowBottomPreview(containerRect.bottom - mapRect.bottom > edgeThreshold)
+    }, [activeLayer, position, scale, baseScale])
+
+    useEffect(() => {
         const handleGlobalMouseUp = () => {
             if (isDragging) {
                 setIsDragging(false)
@@ -492,6 +509,10 @@ function MapContent() {
 
             updateScale(newScale)
             updatePosition(constrained)
+            if (activeLayer >= 0 && activeLayer <= 5 && newScale <= minScale * 1.001) {
+                setActiveLayer(6)
+                setIsScreenModeChanged(true)
+            }
 
         }
 
@@ -500,7 +521,7 @@ function MapContent() {
         return () => {
             container.removeEventListener('wheel', handleWheel)
         }
-    }, [])
+    }, [activeLayer])
 
     const handleMouseDown = (e: React.MouseEvent) => {
         e.preventDefault()
@@ -656,6 +677,10 @@ function MapContent() {
                 setIsDragging(true)
                 updateScale(newScale)
                 updatePosition(constrained)
+                if (activeLayer >= 0 && activeLayer <= 5 && newScale <= minScale * 1.001) {
+                    setActiveLayer(6)
+                    setIsScreenModeChanged(true)
+                }
                 e.preventDefault();
             } else if (e.touches.length === 1 && (dragStart.x !== 0 || dragStart.y !== 0 || isDragging)) {
                 const moveDistance = Math.hypot(
@@ -807,23 +832,23 @@ function MapContent() {
                     >
                         {activeLayer === 6 ? (
                             <div className="relative w-fit h-fit">
-                                <div className="opacity-[0.18]" style={{ transform: "translateY(68px) skewX(-10deg)", transformOrigin: "center" }}><MapSVG layer={0} /></div>
+                                <div className="opacity-[0.18]" style={{ transform: "translateY(96px) skewX(-10deg)", transformOrigin: "center" }}><MapSVG layer={0} /></div>
                                 {[1, 2, 3, 4, 5].map((layer) => (
                                     <div key={layer} className="absolute inset-0 opacity-[0.18]"
-                                        style={{ transform: `translateY(${(layer >= 4 ? -68 : 68 - layer * 34)}px) skewX(-10deg)`, transformOrigin: "center center" }}>
+                                        style={{ transform: `translateY(${(layer >= 4 ? -96 : 96 - layer * 48)}px) skewX(-10deg)`, transformOrigin: "center center" }}>
                                         <MapSVG layer={layer} />
                                     </div>
                                 ))}
                                 {[0, 1, 2, 3, 4].map((layer) => (
                                     <button key={layer} type="button" onClick={() => selectFloor(layer)}
                                         className="absolute z-30 -translate-x-1/2 rounded-md border border-foreground/30 bg-background/95 px-3 py-1.5 text-base font-bold text-foreground shadow-lg whitespace-nowrap"
-                                        style={{ left: "50%", top: `${8 + (layer >= 4 ? -68 : 68 - layer * 34)}px`, transform: `translate(-50%, -50%) scale(${1 / scale})` }}>
+                                        style={{ left: "50%", top: `${layer >= 4 ? -96 : 96 - layer * 48}px`, transform: `translate(-50%, -50%) scale(${1 / scale})` }}>
                                         {layer}F
                                     </button>
                                 ))}
                                 <button type="button" onClick={() => selectFloor(5)}
                                     className="absolute z-30 rounded-md border border-foreground/30 bg-background/95 px-3 py-1.5 text-base font-bold text-foreground shadow-lg whitespace-nowrap"
-                                    style={{ left: "68%", top: "-60px", transform: `translate(-50%, -50%) scale(${1 / scale})` }}>
+                                    style={{ left: "68%", top: "-96px", transform: `translate(-50%, -50%) scale(${1 / scale})` }}>
                                     別館4F
                                 </button>
                             </div>
@@ -858,14 +883,20 @@ function MapContent() {
                 {activeLayer >= 0 && activeLayer <= 5 && scale / Math.max(baseScale, 0.001) < 2.4 && (
                     <div className="absolute inset-0 z-20 overflow-hidden pointer-events-none">
                         {activeLayer < 5 && (
-                            <div className="absolute inset-x-0 top-0 h-16 overflow-hidden opacity-20 flex justify-center">
+                            <div
+                                className="absolute inset-x-0 top-0 h-16 overflow-hidden opacity-20 flex justify-center"
+                                style={{ transform: showTopPreview ? "translateY(0)" : "translateY(-100%)", transition: "transform 180ms ease-out" }}
+                            >
                                 <div className="w-56 h-28" style={{ transform: "translateY(-40px) skewX(-10deg)", transformOrigin: "center" }}>
                                     <MapSVG layer={activeLayer + 1} />
                                 </div>
                             </div>
                         )}
                         {activeLayer > 0 && (
-                            <div className="absolute inset-x-0 bottom-0 h-16 overflow-hidden opacity-20 flex justify-center">
+                            <div
+                                className="absolute inset-x-0 bottom-0 h-16 overflow-hidden opacity-20 flex justify-center"
+                                style={{ transform: showBottomPreview ? "translateY(0)" : "translateY(100%)", transition: "transform 180ms ease-out" }}
+                            >
                                 <div className="w-56 h-28" style={{ transform: "translateY(40px) skewX(-10deg)", transformOrigin: "center" }}>
                                     <MapSVG layer={activeLayer - 1} />
                                 </div>
@@ -874,11 +905,13 @@ function MapContent() {
                         {activeLayer < 5 && (
                             <button type="button" onClick={() => selectFloor(activeLayer + 1)}
                                 className="pointer-events-auto absolute inset-x-0 top-0 h-16 bg-transparent text-xs font-bold text-foreground"
+                                style={{ transform: showTopPreview ? "translateY(0)" : "translateY(-100%)", transition: "transform 180ms ease-out" }}
                                 aria-label="上の階へ">{activeLayer + 1}F</button>
                         )}
                         {activeLayer > 0 && (
                             <button type="button" onClick={() => selectFloor(activeLayer - 1)}
                                 className="pointer-events-auto absolute inset-x-0 bottom-0 h-16 bg-transparent text-xs font-bold text-foreground"
+                                style={{ transform: showBottomPreview ? "translateY(0)" : "translateY(100%)", transition: "transform 180ms ease-out" }}
                                 aria-label="下の階へ">{activeLayer - 1}F</button>
                         )}
                     </div>
