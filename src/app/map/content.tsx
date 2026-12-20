@@ -59,7 +59,7 @@ function MapContent() {
     const [isInitialized, setIsInitialized] = useState(false)
     const [isScreenModeChanged, setIsScreenModeChanged] = useState(false)
 
-    const [activeLayer, setActiveLayer] = useState(6)
+    const [activeLayer, setActiveLayer] = useState(5)
     const [floorSlideOffset, setFloorSlideOffset] = useState(0)
     const [floorSlideReady, setFloorSlideReady] = useState(false)
     const [showTopPreview, setShowTopPreview] = useState(true)
@@ -87,11 +87,11 @@ function MapContent() {
     const [pinnedRoomMapPosition, setPinnedRoomMapPosition] = useState<{ x: number; y: number } | null>(null)
 
     const getExhibitionsByRoomId = useCallback((roomId: string): Exhibition[] | Garden[] | Volunteer[] => {
-        return activeLayer != 6 ? nonePerformanceEvents.filter(exh => exh.roomId === roomId) : []
+        return activeLayer != 5 ? nonePerformanceEvents.filter(exh => exh.roomId === roomId) : []
     }, [activeLayer, nonePerformanceEvents])
 
     const getExhibitionByRoomId = useCallback((roomId: string): Exhibition | Garden | Volunteer | undefined => {
-        return activeLayer != 6 ? getExhibitionsByRoomId(roomId)[0] : undefined
+        return activeLayer != 5 ? getExhibitionsByRoomId(roomId)[0] : undefined
     }, [activeLayer, getExhibitionsByRoomId])
 
     const updateScale = (v: number) => { scaleRef.current = v; setScale(v) }
@@ -117,7 +117,7 @@ function MapContent() {
         overscrollSettledRef.current = false
         setIsZoomSnapping(false)
         setIs3DTransitioning(true)
-        setActiveLayer(6)
+        setActiveLayer(5)
         setIsScreenModeChanged(true)
         setFloorSlideReady(false)
         setFloorSlideOffset(0)
@@ -131,9 +131,9 @@ function MapContent() {
         if (zoomSnapTimerRef.current) clearTimeout(zoomSnapTimerRef.current)
         overscrollSettledRef.current = false
         setIsZoomSnapping(false)
-        if (layer >= 0 && layer <= 5) updateScale(baseScaleRef.current)
-        if (layer !== activeLayer && layer >= 0 && layer <= 5) {
-            const direction = activeLayer === 6 ? (layer >= 3 ? -1 : 1) : (layer > activeLayer ? -1 : 1)
+        if (layer >= 0 && layer <= 4) updateScale(baseScaleRef.current)
+        if (layer !== activeLayer && layer >= 0 && layer <= 4) {
+            const direction = activeLayer === 5 ? (layer >= 3 ? -1 : 1) : (layer > activeLayer ? -1 : 1)
             setFloorSlideReady(false)
             setFloorSlideOffset(direction * 28)
             requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -330,7 +330,7 @@ function MapContent() {
         const buildCache = async () => {
             const cache = new Map<string, number>()
 
-            for (let layer = 0; layer <= 5; layer++) {
+            for (let layer = 0; layer <= 4; layer++) {
                 setActiveLayer(layer)
                 await new Promise(resolve => setTimeout(resolve, 100))
 
@@ -344,7 +344,7 @@ function MapContent() {
             }
 
             setRoomLayerCache(cache)
-            setActiveLayer(6)
+            setActiveLayer(5)
             setIsScreenModeChanged(true)
 
             await new Promise(resolve => setTimeout(resolve, 100))
@@ -386,9 +386,9 @@ function MapContent() {
             const effectiveWidth = containerRect.width * (1 - MARGIN_RATIO_X * 2)
             const effectiveHeight = containerRect.height * (1 - MARGIN_RATIO_Y * 2)
 
-            const scaleX = (activeLayer === 6 ? containerRect.width : effectiveWidth) / mapRect.width
-            const scaleY = (activeLayer === 6 ? containerRect.height : effectiveHeight) / mapRect.height
-            const newScale = activeLayer === 6
+            const scaleX = (activeLayer === 5 ? containerRect.width : effectiveWidth) / mapRect.width
+            const scaleY = (activeLayer === 5 ? containerRect.height : effectiveHeight) / mapRect.height
+            const newScale = activeLayer === 5
                 ? (containerRect.width >= containerRect.height ? scaleY : scaleX)
                 : Math.min(scaleX, scaleY)
 
@@ -418,13 +418,13 @@ function MapContent() {
             const mapOriginalWidth = mapRect.width / scaleRef.current
             const mapOriginalHeight = mapRect.height / scaleRef.current
 
-            const scaleX = (activeLayer === 6 ? containerRect.width : effectiveWidth) / mapOriginalWidth
-            const scaleY = (activeLayer === 6 ? containerRect.height : effectiveHeight) / mapOriginalHeight
-            const newBaseScale = activeLayer === 6
+            const scaleX = (activeLayer === 5 ? containerRect.width : effectiveWidth) / mapOriginalWidth
+            const scaleY = (activeLayer === 5 ? containerRect.height : effectiveHeight) / mapOriginalHeight
+            const newBaseScale = activeLayer === 5
                 ? (containerRect.width >= containerRect.height ? scaleY : scaleX)
                 : Math.min(scaleX, scaleY)
 
-            const newScale = activeLayer === 6 ? newBaseScale : newBaseScale * currentZoomRatio
+            const newScale = activeLayer === 5 ? newBaseScale : newBaseScale * currentZoomRatio
 
             const newMapWidth = mapOriginalWidth * newScale
             const newMapHeight = mapOriginalHeight * newScale
@@ -437,10 +437,10 @@ function MapContent() {
             const bottom = containerRect.height / 2 - newMapHeight
             const right = containerRect.width / 2 - newMapWidth
 
-            const constrainedX = activeLayer === 6 ? (containerRect.width - newMapWidth) / 2 : (newMapWidth > containerRect.width
+            const constrainedX = activeLayer === 5 ? (containerRect.width - newMapWidth) / 2 : (newMapWidth > containerRect.width
                 ? Math.max(right, Math.min(left, newX))
                 : (containerRect.width - newMapWidth) / 2)
-            const constrainedY = activeLayer === 6 ? (containerRect.height - newMapHeight) / 2 : (newMapHeight > containerRect.height
+            const constrainedY = activeLayer === 5 ? (containerRect.height - newMapHeight) / 2 : (newMapHeight > containerRect.height
                 ? Math.max(bottom, Math.min(top, newY))
                 : (containerRect.height - newMapHeight) / 2)
 
@@ -473,7 +473,7 @@ function MapContent() {
     }, [isInitialized, isScreenModeChanged])
 
     useEffect(() => {
-        if (activeLayer < 0 || activeLayer > 5 || !containerRef.current || !mapRef.current) {
+        if (activeLayer < 0 || activeLayer > 4 || !containerRef.current || !mapRef.current) {
             setShowTopPreview(true)
             setShowBottomPreview(true)
             return
@@ -529,9 +529,9 @@ function MapContent() {
 
         const handleWheel = (e: WheelEvent) => {
             e.preventDefault()
-            if (activeLayer === 6) return
+            if (activeLayer === 5) return
             const now = Date.now()
-            const isFloor = activeLayer >= 0 && activeLayer <= 5
+            const isFloor = activeLayer >= 0 && activeLayer <= 4
             const bs = baseScaleRef.current
             const minScale = bs * MIN_SCALE_RATIO
             if (isFloor && e.deltaY > 0 && overscrollSettledRef.current && now - overscrollSettledAtRef.current >= 1000) {
@@ -679,7 +679,7 @@ function MapContent() {
                 initialPinchPosition.current = { x: pos.x, y: pos.y }
                 const pinchMinimum = baseScaleRef.current * MIN_SCALE_RATIO
                 pinchStartedAtMinimumRef.current =
-                    activeLayer >= 0 && activeLayer <= 5 &&
+                    activeLayer >= 0 && activeLayer <= 4 &&
                     overscrollSettledRef.current &&
                     scaleRef.current <= pinchMinimum * 1.001
                 pinchHadEffectiveZoomRef.current = false
@@ -688,7 +688,7 @@ function MapContent() {
 
         const handleTouchMove = (e: TouchEvent) => {
             if (e.touches.length === 2 && lastTouchDistance.current !== null && lastTouchCenter.current && initialPinchScale.current !== null && initialPinchPosition.current !== null) {
-                if (activeLayer === 6) { e.preventDefault(); return }
+                if (activeLayer === 5) { e.preventDefault(); return }
                 const touch1 = e.touches[0]
                 const touch2 = e.touches[1]
                 const distance = Math.hypot(
@@ -719,7 +719,7 @@ function MapContent() {
                     overscrollSettledRef.current = false
                 }
                 if (
-                    activeLayer >= 0 && activeLayer <= 5 &&
+                    activeLayer >= 0 && activeLayer <= 4 &&
                     pinchStartedAtMinimumRef.current &&
                     !pinchHadEffectiveZoomRef.current &&
                     rawScale < minScale * 0.999
@@ -728,7 +728,7 @@ function MapContent() {
                     e.preventDefault()
                     return
                 }
-                const newScale = activeLayer >= 0 && activeLayer <= 5
+                const newScale = activeLayer >= 0 && activeLayer <= 4
                     ? rubberBandScale(rawScale, minScale)
                     : Math.max(minScale, rawScale)
 
@@ -794,7 +794,7 @@ function MapContent() {
             }
 
             if (e.touches.length === 0) {
-                if (activeLayer >= 0 && activeLayer <= 5 && scaleRef.current < baseScaleRef.current * MIN_SCALE_RATIO) {
+                if (activeLayer >= 0 && activeLayer <= 4 && scaleRef.current < baseScaleRef.current * MIN_SCALE_RATIO) {
                     snapZoomToMinimum()
                 }
                 if (!hasMoved && possibleToDrag) {
@@ -852,9 +852,7 @@ function MapContent() {
                         { label: "本館2階(別館1階)", icon: <><code>2F</code></>, onClick: () => selectFloor(2) },
                         { label: "本館3階(別館2階)", icon: <><code>3F</code></>, onClick: () => selectFloor(3) },
                         { label: "本館4階(別館3階)", icon: <><code>4F</code></>, onClick: () => selectFloor(4) },
-                        { label: "別館4階", icon: <><code>別館4F</code></>, onClick: () => selectFloor(5) },
-                        { label: "立体図", icon: <>3D</>, onClick: () => selectFloor(6) },
-                        { label: "広域図", icon: <>WIDE</>, onClick: () => selectFloor(7) },
+                        { label: "立体図", icon: <>3D</>, onClick: () => selectFloor(5) },
                     ]} buttonLabel={"Layers"}/>
                 </div>
             </div>
@@ -896,7 +894,7 @@ function MapContent() {
                         opacity: isLoadingCache ? 0.3 : 1,
                     }}
                     onClick={(e) => {
-                        if (activeLayer !== 6) return
+                        if (activeLayer !== 5) return
                         let group: Element | null = e.target as Element
                         while (group && group !== e.currentTarget) {
                             const match = group.id.match(/^_([0-4])$/)
@@ -912,12 +910,12 @@ function MapContent() {
                         className="relative w-fit h-fit"
                         style={{ transform: `translateY(${floorSlideOffset}px)`, transition: floorSlideReady ? "transform 260ms ease-out" : "none" }}
                     >
-                        {activeLayer === 6 ? (
+                        {activeLayer === 5 ? (
                             <div className="relative w-fit h-fit">
-                                <MapSVG layer={6} />
+                                <MapSVG layer={5} />
                             </div>
                         ) : (
-                            <div style={{ transform: activeLayer >= 0 && activeLayer <= 5 ? "skewX(-10deg)" : "none", transformOrigin: "center center" }}>
+                            <div style={{ transform: activeLayer >= 0 && activeLayer <= 4 ? "skewX(-10deg)" : "none", transformOrigin: "center center" }}>
                                 <MapSVG layer={activeLayer} />
                             </div>
                         )}
@@ -944,9 +942,9 @@ function MapContent() {
                     )}
                 </div>
 
-                {activeLayer >= 0 && activeLayer <= 5 && (
+                {activeLayer >= 0 && activeLayer <= 4 && (
                     <div className="absolute inset-0 z-20 overflow-hidden pointer-events-none">
-                        {activeLayer < 5 && (
+                        {activeLayer < 4 && (
                             <div
                                 className="absolute inset-x-0 top-0 h-16 overflow-hidden flex justify-center"
                                 style={{ transform: showTopPreview ? "translateY(0)" : "translateY(-100%)", transition: "transform 180ms ease-out" }}
@@ -966,7 +964,7 @@ function MapContent() {
                                 </div>
                             </div>
                         )}
-                        {activeLayer < 5 && (
+                        {activeLayer < 4 && (
                             <button type="button" onClick={() => selectFloor(activeLayer + 1)}
                                 className="pointer-events-auto absolute inset-x-0 top-0 h-16 bg-transparent text-xs font-bold text-foreground"
                                 style={{ transform: showTopPreview ? "translateY(0)" : "translateY(-100%)", transition: "transform 180ms ease-out" }}
