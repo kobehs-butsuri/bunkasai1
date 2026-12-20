@@ -871,9 +871,15 @@ function MapContent() {
                     }}
                     onClick={(e) => {
                         if (activeLayer !== 6) return
-                        const group = (e.target as Element).closest("g[id]")
-                        const match = group?.id.match(/^_([0-4])$/)
-                        if (match) selectFloor(Number(match[1]))
+                        let group: Element | null = e.target as Element
+                        while (group && group !== e.currentTarget) {
+                            const match = group.id.match(/^_([0-4])$/)
+                            if (group.tagName.toLowerCase() === "g" && match) {
+                                selectFloor(Number(match[1]))
+                                return
+                            }
+                            group = group.parentElement
+                        }
                     }}
                 >
                     <div
