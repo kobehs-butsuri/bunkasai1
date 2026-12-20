@@ -522,7 +522,7 @@ function MapContent() {
                 enter3D()
                 return
             }
-            if (e.deltaY < 0) overscrollSettledRef.current = false
+            overscrollSettledRef.current = false
             setIsZoomSnapping(false)
             if (zoomSnapTimerRef.current) clearTimeout(zoomSnapTimerRef.current)
             const rect = container.getBoundingClientRect()
