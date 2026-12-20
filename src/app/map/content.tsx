@@ -214,6 +214,7 @@ function MapContent() {
         await nextFrame()
         await nextFrame()
         await nextFrame()
+        if (requestId !== zoomRequestRef.current) return
 
         const targetLayer = roomLayerCache.get(roomId)
         if (targetLayer === undefined) {
@@ -228,7 +229,11 @@ function MapContent() {
             await nextFrame()
             await nextFrame()
             await nextFrame()
+            if (requestId !== zoomRequestRef.current) return
         }
+
+        if (centerForPanel) await new Promise(resolve => setTimeout(resolve, 350))
+        if (requestId !== zoomRequestRef.current) return
 
         const waitForElement = async (id: string, timeout = 3000): Promise<HTMLElement | null> => {
             const startTime = Date.now()
@@ -252,6 +257,7 @@ function MapContent() {
         }
 
         const roomElement = await waitForElement(roomId)
+        if (requestId !== zoomRequestRef.current) return
 
         if (!roomElement) {
             console.error(`Room element ${roomId} not found in DOM after waiting`)
@@ -543,6 +549,7 @@ function MapContent() {
     }, [isMobile, isDragging])
 
     const clearRoomSelection = useCallback(() => {
+        zoomRequestRef.current++
         setShowPopup(false); setSelectedRoomId(null); setPinnedRoomId(null)
         setPinnedRoomMapPosition(null); setSearchResetKey(k => k + 1); clearUrlParams()
     }, [clearUrlParams])
@@ -782,7 +789,7 @@ function MapContent() {
                         setHoveredRoomId(null)
                 }}
                 style={{
-                    touchAction: isDragging ? 'none' : 'pan-x pan-y',
+                    touchAction: 'none',
                     cursor: !isMobile && hoveredRoomId && hoveredExhibitions.length > 0 ? "pointer" : (isDragging ? 'grabbing' : 'default'),
                 }}
             >
