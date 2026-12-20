@@ -1054,7 +1054,7 @@ function MapContent() {
 
             <div
                 ref={detailPanelRef}
-                className={`absolute z-40 bg-card shadow-2xl overflow-y-auto transition-transform duration-300 ease-out
+                className={`map-detail-panel absolute z-40 bg-card shadow-2xl overflow-y-auto transition-transform duration-300 ease-out
                     left-0 right-0 bottom-0 max-h-[58%] rounded-t-2xl border-t border-accent-light
                     md:left-auto md:top-0 md:bottom-0 md:right-0 md:max-h-none md:h-full md:w-[min(24rem,40%)] md:rounded-none md:rounded-l-2xl md:border-t-0 md:border-l
                     ${showPopup && selectedExhibitions.length > 0 ? 'translate-y-0 md:translate-x-0' : 'translate-y-full md:translate-y-0 md:translate-x-full pointer-events-none'}`}
