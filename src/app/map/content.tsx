@@ -59,7 +59,11 @@ function MapContent() {
     const [isInitialized, setIsInitialized] = useState(false)
     const [isScreenModeChanged, setIsScreenModeChanged] = useState(false)
 
-    const [activeLayer, setActiveLayer] = useState(0)
+    const [activeLayer, setActiveLayer] = useState(6)
+    const [floorLabels, setFloorLabels] = useState<{ layer: number; label: string; x: number; y: number }[]>([])
+    const floorLabelsRef = useRef<typeof floorLabels>([])
+    const touchVelocity = useRef({ x: 0, y: 0 })
+    const lastTouchSample = useRef<{ x: number; y: number; time: number } | null>(null)
 
     const nonePerformanceEvents = useMemo(() => {
         return [
@@ -86,6 +90,14 @@ function MapContent() {
     const updateScale = (v: number) => { scaleRef.current = v; setScale(v) }
     const updateBaseScale = (v: number) => { baseScaleRef.current = v; setBaseScale(v) }
     const updatePosition = (v: { x: number; y: number }) => { positionRef.current = v; setPosition(v) }
+
+    const selectFloor = (layer: number) => {
+        setPinnedRoomId(null)
+        setPinnedRoomMapPosition(null)
+        clearUrlParams()
+        setActiveLayer(layer)
+        setIsScreenModeChanged(true)
+    }
 
     const constrainPosition = (x: number, y: number) => {
         if (!containerRef.current || !mapRef.current) return { x, y }
@@ -141,6 +153,7 @@ function MapContent() {
 
         if (activeLayer !== targetLayer) {
             setActiveLayer(targetLayer)
+            setIsScreenModeChanged(true)
             await nextFrame()
             await nextFrame()
             await nextFrame()
@@ -276,7 +289,7 @@ function MapContent() {
             }
 
             setRoomLayerCache(cache)
-            setActiveLayer(0)
+            setActiveLayer(6)
             setIsScreenModeChanged(true)
 
             await new Promise(resolve => setTimeout(resolve, 100))
@@ -313,7 +326,7 @@ function MapContent() {
         if (containerRect.width === 0 || containerRect.height === 0) return
 
         if (!isInitialized) {
-            const targetElement = document.getElementById("honkan_G")
+            const targetElement = document.getElementById("_3D")
 
             if (!targetElement) {
                 console.warn("Target element honkan_G not found, using full map")
@@ -457,6 +470,46 @@ function MapContent() {
     }, [isInitialized, isScreenModeChanged])
 
     useEffect(() => {
+        if (activeLayer !== 6 || !mapRef.current) {
+            setFloorLabels([])
+            floorLabelsRef.current = []
+            return
+        }
+        const updateLabels = () => {
+            const map = mapRef.current
+            if (!map) return
+            const mapRect = map.getBoundingClientRect()
+            const currentScale = scaleRef.current || 1
+            const floors = [
+                { id: "honkan_G", layer: 0, label: "0F" },
+                { id: "honkan_1", layer: 1, label: "1F" },
+                { id: "honkan_2", layer: 2, label: "2F" },
+                { id: "honkan_3", layer: 3, label: "3F" },
+                { id: "honkan_4", layer: 4, label: "4F" },
+            ]
+            const labels = floors.flatMap(floor => {
+                const group = document.getElementById(floor.id)
+                if (!group) return []
+                const rect = group.getBoundingClientRect()
+                return [{
+                    layer: floor.layer,
+                    label: floor.label,
+                    x: (rect.left + rect.width / 2 - mapRect.left) / currentScale,
+                    y: (rect.top - mapRect.top + Math.min(42, rect.height * 0.12)) / currentScale,
+                }]
+            })
+            const fourth = labels.find(label => label.layer === 4)
+            if (fourth) labels.push({ ...fourth, label: "別館4F", y: fourth.y + 30 / currentScale, layer: 5 })
+            floorLabelsRef.current = labels
+            setFloorLabels(labels)
+        }
+        updateLabels()
+        const observer = new ResizeObserver(updateLabels)
+        observer.observe(mapRef.current)
+        return () => observer.disconnect()
+    }, [activeLayer, isInitialized, scale])
+
+    useEffect(() => {
         const handleGlobalMouseUp = () => {
             if (isDragging) {
                 setIsDragging(false)
@@ -522,6 +575,13 @@ function MapContent() {
 
             updateScale(newScale)
             updatePosition(constrained)
+            if (activeLayer === 6 && newScale / bs > 1.35) {
+                const nearest = floorLabelsRef.current.map(label => ({
+                    ...label,
+                    distance: Math.hypot(pos.x + label.x * newScale - mouseX, pos.y + label.y * newScale - mouseY),
+                })).sort((a, b) => a.distance - b.distance)[0]
+                if (nearest) selectFloor(nearest.layer)
+            }
         }
 
         container.addEventListener('wheel', handleWheel, { passive: false })
@@ -529,7 +589,7 @@ function MapContent() {
         return () => {
             container.removeEventListener('wheel', handleWheel)
         }
-    }, [])
+    }, [activeLayer])
 
     const handleMouseDown = (e: React.MouseEvent) => {
         e.preventDefault()
@@ -621,6 +681,8 @@ function MapContent() {
                 setIsDragging(false)
                 setHasMoved(false)
                 setPossibleToDrag(true)
+                touchVelocity.current = { x: 0, y: 0 }
+                lastTouchSample.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, time: Date.now() }
 
                 if (e.touches.length === 1) return
 
@@ -701,6 +763,16 @@ function MapContent() {
 
                     const constrained = constrainPosition(newX, newY)
                     updatePosition(constrained)
+                    const now = Date.now()
+                    const previous = lastTouchSample.current
+                    if (previous) {
+                        const elapsed = Math.max(1, now - previous.time)
+                        touchVelocity.current = {
+                            x: (e.touches[0].clientX - previous.x) / elapsed,
+                            y: (e.touches[0].clientY - previous.y) / elapsed,
+                        }
+                    }
+                    lastTouchSample.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, time: now }
                 }
             }
         }
@@ -732,6 +804,13 @@ function MapContent() {
             }
 
             if (e.touches.length === 0) {
+                if (hasMoved && activeLayer !== 6) {
+                    const deltaY = e.changedTouches[0].clientY - touchStartPos.y
+                    if (Math.abs(deltaY) > (container.clientHeight || 600) * 0.22) {
+                        const nextLayer = Math.max(0, Math.min(5, activeLayer + (deltaY < 0 ? 1 : -1)))
+                        if (nextLayer !== activeLayer) selectFloor(nextLayer)
+                    }
+                }
                 if (!hasMoved && possibleToDrag) {
                     const touch = e.changedTouches[0]
                     let current: Element | null = document.elementFromPoint(touch.clientX, touch.clientY)
@@ -749,6 +828,19 @@ function MapContent() {
                 setHasMoved(false)
                 setDragStart({ x: 0, y: 0 })
                 setPossibleToDrag(false)
+                lastTouchSample.current = null
+                if (hasMoved && activeLayer !== 6) {
+                    let vx = touchVelocity.current.x * 16
+                    let vy = touchVelocity.current.y * 16
+                    const coast = () => {
+                        vx *= 0.9
+                        vy *= 0.9
+                        if (Math.abs(vx) + Math.abs(vy) < 0.8) return
+                        updatePosition(constrainPosition(positionRef.current.x + vx, positionRef.current.y + vy))
+                        requestAnimationFrame(coast)
+                    }
+                    requestAnimationFrame(coast)
+                }
             }
         }
 
@@ -761,15 +853,15 @@ function MapContent() {
             container.removeEventListener('touchmove', handleTouchMove)
             container.removeEventListener('touchend', handleTouchEnd)
         }
-    }, [isDragging, dragStart, touchStartPos, hasMoved, possibleToDrag, getExhibitionByRoomId, handleRoomClick, handleRoomTouch])
+    }, [isDragging, dragStart, touchStartPos, hasMoved, possibleToDrag, getExhibitionByRoomId, handleRoomClick, handleRoomTouch, activeLayer]
 
     const selectedExhibitions = selectedRoomId ? getExhibitionsByRoomId(selectedRoomId) : []
     const hoveredExhibitions  = hoveredRoomId  ? getExhibitionsByRoomId(hoveredRoomId)  : []
 
     return (
         <div className="w-full max-w-7xl mx-auto h-[calc(100dvh-100px)] md:h-[calc(100dvh-84px)] flex flex-col">
-            <div className="w-full px-4 py-3 bg-card border-b h-16 border-accent-light shrink-0">
-                <MapSearch
+            <div className="w-full px-4 py-3 bg-card border-b h-16 border-accent-light shrink-0 flex items-center gap-3">
+                <div className="flex-1 min-w-0"><MapSearch
                     onSelectRoom={handleSearchSelect}
                     onRemoveSelect={() => {
                         setPinnedRoomId(null)
@@ -779,7 +871,19 @@ function MapContent() {
                     roomLabels={roomLabels}
                     pinnedRoomId={pinnedRoomId}
                     exhibitions={nonePerformanceEvents}
-                />
+                /></div>
+                <div className="shrink-0">
+                    <ActionMenuButton index={activeLayer} items={[
+                        { label: "本館地階", icon: <><code>0F</code></>, onClick: () => selectFloor(0) },
+                        { label: "本館1階", icon: <><code>1F</code></>, onClick: () => selectFloor(1) },
+                        { label: "本館2階(別館1階)", icon: <><code>2F</code></>, onClick: () => selectFloor(2) },
+                        { label: "本館3階(別館2階)", icon: <><code>3F</code></>, onClick: () => selectFloor(3) },
+                        { label: "本館4階(別館3階)", icon: <><code>4F</code></>, onClick: () => selectFloor(4) },
+                        { label: "別館4階", icon: <><code>別館4F</code></>, onClick: () => selectFloor(5) },
+                        { label: "立体図", icon: <>3D</>, onClick: () => selectFloor(6) },
+                        { label: "広域図", icon: <>WIDE</>, onClick: () => selectFloor(7) },
+                    ]} buttonLabel={"Layers"}/>
+                </div>
             </div>
 
             <div
@@ -816,10 +920,17 @@ function MapContent() {
                         transform: `translate(${position.x}px, ${position.y}px) scale(${scale})`,
                         transformOrigin: '0 0',
                         transition: (isDragging ? "None" : ""),
-                        opacity: isLoadingCache ? 0.3 : 1,
+                        opacity: isLoadingCache ? 0.3 : (activeLayer === 6 ? 0.32 : 1),
                     }}
                 >
                     <MapSVG layer={activeLayer} />
+                    {activeLayer === 6 && floorLabels.map(label => (
+                        <button key={label.label} type="button" onClick={() => selectFloor(label.layer)}
+                            className="absolute z-30 -translate-x-1/2 -translate-y-1/2 rounded-md border border-foreground/30 bg-background/90 px-3 py-1.5 text-base font-bold text-foreground shadow-lg whitespace-nowrap"
+                            style={{ left: label.x, top: label.y, transform: `translate(-50%, -50%) scale(${1 / scale})`, transformOrigin: "center" }}>
+                            {label.label}
+                        </button>
+                    ))}
 
                     {pinnedRoomId && pinnedRoomMapPosition && (
                         <div
@@ -842,50 +953,6 @@ function MapContent() {
                     )}
                 </div>
 
-                <div className={`absolute ${isMobile ? "bottom-24" : "bottom-0"} right-4 z-10`}>
-                    <ActionMenuButton index={activeLayer} items={[
-                        {
-                            label: "本館地階",
-                            icon: <><code>G</code></>,
-                            onClick: () => { setPinnedRoomId(null); setPinnedRoomMapPosition(null); clearUrlParams(); setActiveLayer(0) },
-                        },
-                        {
-                            label: "本館1階",
-                            icon: <><code>1</code></>,
-                            onClick: () => { setPinnedRoomId(null); setPinnedRoomMapPosition(null); clearUrlParams(); setActiveLayer(1) },
-                        },
-                        {
-                            label: "本館2階(別館1階)",
-                            icon: <><code>2</code></>,
-                            onClick: () => { setPinnedRoomId(null); setPinnedRoomMapPosition(null); clearUrlParams(); setActiveLayer(2) },
-                        },
-                        {
-                            label: "本館3階(別館2階)",
-                            icon: <><code>3</code></>,
-                            onClick: () => { setPinnedRoomId(null); setPinnedRoomMapPosition(null); clearUrlParams(); setActiveLayer(3) },
-                        },
-                        {
-                            label: "本館4階(別館3階)",
-                            icon: <><code>4</code></>,
-                            onClick: () => { setPinnedRoomId(null); setPinnedRoomMapPosition(null); clearUrlParams(); setActiveLayer(4) },
-                        },
-                        {
-                            label: "別館4階",
-                            icon: <><code>5</code></>,
-                            onClick: () => { setPinnedRoomId(null); setPinnedRoomMapPosition(null); clearUrlParams(); setActiveLayer(5) },
-                        },
-                        {
-                            label: "立体図",
-                            icon: <>3D</>,
-                            onClick: () => { setPinnedRoomId(null); setPinnedRoomMapPosition(null); clearUrlParams(); setActiveLayer(6) },
-                        },
-                        {
-                            label: "広域図",
-                            icon: <>WIDE</>,
-                            onClick: () => { setPinnedRoomId(null); setPinnedRoomMapPosition(null); clearUrlParams(); setActiveLayer(7) },
-                        },
-                    ]} buttonLabel={"Layers"}/>
-                </div>
             </div>
 
             {!isMobile && hoveredRoomId && hoveredExhibitions.length > 0 && (
