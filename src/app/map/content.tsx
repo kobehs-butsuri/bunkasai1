@@ -934,10 +934,10 @@ function MapContent() {
                         transform: `translate(${position.x}px, ${position.y}px) scale(${scale})`,
                         transformOrigin: '0 0',
                         transition: (isDragging ? "None" : ""),
-                        opacity: isLoadingCache ? 0.3 : (activeLayer === 6 ? 0.32 : 1),
+                        opacity: isLoadingCache ? 0.3 : 1,
                     }}
                 >
-                    <MapSVG layer={activeLayer} />
+                    <div className={activeLayer === 6 ? "opacity-[0.32]" : ""}><MapSVG layer={activeLayer} /></div>
                     {activeLayer === 6 && floorLabels.map(label => (
                         <button key={label.label} type="button" onClick={() => selectFloor(label.layer)}
                             className="absolute z-30 -translate-x-1/2 -translate-y-1/2 rounded-md border border-foreground/30 bg-background/90 px-3 py-1.5 text-base font-bold text-foreground shadow-lg whitespace-nowrap"
