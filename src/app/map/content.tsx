@@ -29,7 +29,7 @@ export default function Content() {
     )
 }
 function MapContent() {
-    const MIN_SCALE_RATIO = 0.5
+    const MIN_SCALE_RATIO = 0.6
 
     const searchParams = useSearchParams()
     const initialRoomId = searchParams.get('id') || undefined
@@ -165,9 +165,10 @@ function MapContent() {
         const constrainedX = mapWidth <= containerRect.width
             ? (containerRect.width - mapWidth) / 2
             : Math.max(containerRect.width - mapWidth + edgeMargin, Math.min(edgeMargin, x))
+        const minY = containerRect.height / 2 - mapHeight
         const constrainedY = mapHeight <= containerRect.height
             ? (containerRect.height - mapHeight) / 2
-            : Math.max(containerRect.height - mapHeight + edgeMargin, Math.min(edgeMargin, y))
+            : Math.max(minY, Math.min(edgeMargin, y))
 
         return { x: constrainedX, y: constrainedY }
     }
@@ -421,7 +422,7 @@ function MapContent() {
 
             const left = MARGIN_X
             const top = MARGIN_Y
-            const bottom = -newMapHeight + containerRect.height - MARGIN_Y
+            const bottom = -newMapHeight + containerRect.height / 2
             const right = -newMapWidth + containerRect.width - MARGIN_X
 
             const constrainedX = activeLayer === 6 ? (containerRect.width - newMapWidth) / 2 : (newMapWidth > containerRect.width - MARGIN_X * 2
