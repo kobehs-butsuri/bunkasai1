@@ -754,7 +754,6 @@ function MapContent() {
                     onSelectRoom={handleSearchSelect}
                     onRemoveSelect={clearRoomSelection}
                     roomLabels={availableRoomLabels}
-                    pinnedRoomId={pinnedRoomId}
                     resetKey={searchResetKey}
                     exhibitions={nonePerformanceEvents}
                 /></div>
