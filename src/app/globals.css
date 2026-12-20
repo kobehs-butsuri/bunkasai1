@@ -281,3 +281,12 @@
         bottom: 82px;
     }
 }
+
+/* Keep the map search surfaces visibly outlined despite the global border reset. */
+.map-search-input {
+    border-bottom: 1px solid var(--border) !important;
+}
+.map-search-dropdown,
+.map-detail-panel {
+    border-color: var(--border) !important;
+}
