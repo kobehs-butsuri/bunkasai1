@@ -69,6 +69,8 @@ function MapContent() {
     const zoomSnapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const overscrollSettledRef = useRef(false)
     const overscrollSettledAtRef = useRef(0)
+    const pinchStartedAtMinimumRef = useRef(false)
+    const pinchHadEffectiveZoomRef = useRef(false)
 
     const nonePerformanceEvents = useMemo(() => {
         return [
@@ -100,6 +102,7 @@ function MapContent() {
         : minimum - minimum * 0.8 * (1 - Math.exp(-(minimum - candidate) / minimum))
     const snapZoomToMinimum = () => {
         const minimum = baseScaleRef.current * MIN_SCALE_RATIO
+        overscrollSettledRef.current = false
         setIsZoomSnapping(true)
         updateScale(minimum)
         if (zoomSnapTimerRef.current) clearTimeout(zoomSnapTimerRef.current)
@@ -661,6 +664,12 @@ function MapContent() {
 
                 initialPinchScale.current = scaleRef.current
                 initialPinchPosition.current = { x: pos.x, y: pos.y }
+                const pinchMinimum = baseScaleRef.current * MIN_SCALE_RATIO
+                pinchStartedAtMinimumRef.current =
+                    activeLayer >= 0 && activeLayer <= 5 &&
+                    overscrollSettledRef.current &&
+                    scaleRef.current <= pinchMinimum * 1.001
+                pinchHadEffectiveZoomRef.current = false
             }
         }
 
@@ -692,12 +701,20 @@ function MapContent() {
 
                 const scaleRatio = distance / lastTouchDistance.current
                 const rawScale = Math.min(maxScale, initialPinchScale.current * scaleRatio)
-                if (activeLayer >= 0 && activeLayer <= 5 && overscrollSettledRef.current && rawScale < minScale * 0.999) {
+                if (rawScale > minScale * 1.001) {
+                    pinchHadEffectiveZoomRef.current = true
+                    overscrollSettledRef.current = false
+                }
+                if (
+                    activeLayer >= 0 && activeLayer <= 5 &&
+                    pinchStartedAtMinimumRef.current &&
+                    !pinchHadEffectiveZoomRef.current &&
+                    rawScale < minScale * 0.999
+                ) {
                     enter3D()
                     e.preventDefault()
                     return
                 }
-                if (rawScale > minScale) overscrollSettledRef.current = false
                 const newScale = activeLayer >= 0 && activeLayer <= 5
                     ? rubberBandScale(rawScale, minScale)
                     : Math.max(minScale, rawScale)
@@ -715,13 +732,7 @@ function MapContent() {
 
                 setIsDragging(true)
                 updatePosition(constrained)
-                if (activeLayer >= 0 && activeLayer <= 5 && newScale <= minScale * 1.001) {
-                    updateScale(baseScaleRef.current)
-                    setActiveLayer(6)
-                    setIsScreenModeChanged(true)
-                } else {
-                    updateScale(newScale)
-                }
+                updateScale(newScale)
                 e.preventDefault();
             } else if (e.touches.length === 1 && (dragStart.x !== 0 || dragStart.y !== 0 || isDragging)) {
                 const moveDistance = Math.hypot(
@@ -747,6 +758,8 @@ function MapContent() {
                 lastTouchCenter.current = null
                 initialPinchScale.current = null
                 initialPinchPosition.current = null
+                pinchStartedAtMinimumRef.current = false
+                pinchHadEffectiveZoomRef.current = false
                 centerHistory = []
 
                 if (e.touches.length === 1) {
@@ -888,10 +901,7 @@ function MapContent() {
                     >
                         {activeLayer === 6 ? (
                             <div className="relative w-fit h-fit">
-                                <MapSVG layer={7} />
-                                <div className="absolute inset-0">
-                                    <MapSVG layer={6} />
-                                </div>
+                                <MapSVG layer={6} />
                             </div>
                         ) : (
                             <div style={{ transform: activeLayer >= 0 && activeLayer <= 5 ? "skewX(-10deg)" : "none", transformOrigin: "center center" }}>
