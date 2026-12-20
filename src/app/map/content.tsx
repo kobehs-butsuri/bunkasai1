@@ -821,8 +821,8 @@ function MapContent() {
     const hoveredExhibitions  = hoveredRoomId  ? getExhibitionsByRoomId(hoveredRoomId)  : []
 
     return (
-        <div className="relative isolate w-full max-w-7xl mx-auto h-[calc(100dvh-100px)] md:h-[calc(100dvh-84px)] flex flex-col overflow-hidden">
-            <div className="relative z-50 w-full px-4 py-3 bg-card border-b h-16 border-accent-light shrink-0 flex items-center gap-3">
+        <div className="relative isolate w-full max-w-7xl mx-auto h-[calc(100dvh-128px)] md:h-[calc(100dvh-84px)] flex flex-col overflow-hidden">
+            <div className="relative z-50 w-full px-4 py-3 h-16 shrink-0 flex items-center gap-3">
                 <div className="flex-1 min-w-0"><MapSearch
                     onSelectRoom={handleSearchSelect}
                     onRemoveSelect={clearRoomSelection}
@@ -837,13 +837,13 @@ function MapContent() {
                         { label: "本館2階(別館1階)", icon: <><code>2F</code></>, onClick: () => selectFloor(2) },
                         { label: "本館3階(別館2階)", icon: <><code>3F</code></>, onClick: () => selectFloor(3) },
                         { label: "本館4階(別館3階)", icon: <><code>4F</code></>, onClick: () => selectFloor(4) },
-                        { label: "立体図", icon: <>3D</>, onClick: () => selectFloor(5) },
+                        { label: "広域図", icon: <></>, onClick: () => selectFloor(5) },
                     ]} buttonLabel={"Layers"}/>
                 </div>
             </div>
 
             <div
-                className="w-full flex-1 min-h-0 overflow-hidden relative bg-card border-y border-accent-light touch-none"
+                className="w-full flex-1 min-h-0 overflow-hidden relative bg-card touch-none"
                 ref={containerRef}
                 onMouseDown={handleMouseDown}
                 onMouseMove={handleMouseMove}
@@ -895,7 +895,7 @@ function MapContent() {
                     }}
                 >
                     <div
-                        className="relative w-fit h-fit"
+                        className="relative w-fit h-fit p-10"
                         style={{ transform: `translateY(${floorSlideOffset}px)`, transition: floorSlideReady ? "transform 260ms ease-out" : "none" }}
                     >
                         {activeLayer === 5 ? (
@@ -934,7 +934,7 @@ function MapContent() {
                     <div className="absolute inset-0 z-20 overflow-hidden pointer-events-none">
                         {activeLayer < 4 && (
                             <button type="button" onClick={() => selectFloor(activeLayer + 1)}
-                                className="pointer-events-auto absolute left-1/2 top-3 -translate-x-1/2 inline-flex items-center gap-2 rounded-full border border-accent-light bg-card/90 px-4 py-2 text-xs font-bold text-foreground shadow-md backdrop-blur-sm whitespace-nowrap"
+                                className="pointer-events-auto absolute left-1/2 top-3 -translate-x-1/2 inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-foreground shadow-md backdrop-blur-sm whitespace-nowrap"
                                 style={{ transform: showTopNavigation ? "translate(-50%, 0)" : "translate(-50%, -150%)", transition: "transform 180ms ease-out" }}
                                 aria-label={`上の階（${activeLayer + 1}F）へ`}>
                                 <ChevronUp className="h-4 w-4" />
@@ -944,7 +944,7 @@ function MapContent() {
                         )}
                         {activeLayer > 0 && (
                             <button type="button" onClick={() => selectFloor(activeLayer - 1)}
-                                className="pointer-events-auto absolute left-1/2 bottom-3 -translate-x-1/2 inline-flex items-center gap-2 rounded-full border border-accent-light bg-card/90 px-4 py-2 text-xs font-bold text-foreground shadow-md backdrop-blur-sm whitespace-nowrap"
+                                className="pointer-events-auto absolute left-1/2 bottom-3 -translate-x-1/2 inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-foreground shadow-md backdrop-blur-sm whitespace-nowrap"
                                 style={{ transform: showBottomNavigation ? "translate(-50%, 0)" : "translate(-50%, 150%)", transition: "transform 180ms ease-out" }}
                                 aria-label={`下の階（${activeLayer - 1}F）へ`}>
                                 <ChevronDown className="h-4 w-4" />
@@ -956,7 +956,7 @@ function MapContent() {
                 )}
 
             </div>
-
+{/*
             {!isMobile && hoveredRoomId && hoveredExhibitions.length > 0 && (
                 <div
                     className="fixed p-6 bg-card border border-accent-light z-60 pointer-events-none"
@@ -993,6 +993,7 @@ function MapContent() {
                     )}
                 </div>
             )}
+*/}
 
             <div
                 ref={detailPanelRef}
@@ -1009,12 +1010,10 @@ function MapContent() {
                 {selectedRoomId && (
                     <div className="p-5 md:p-6">
                         <div className="flex justify-between items-start gap-4 mb-5">
-                            <h2 className="text-xl md:text-2xl font-bold">{selectedExhibitions.length === 1 ? selectedExhibitions[0].name : selectedExhibitions.length > 1 ? "この部屋のイベント" : selectedRoomLabel}</h2>
+                            <h2 className="text-xl md:text-2xl font-bold">{selectedExhibitions.length === 1 ? selectedExhibitions[0].name : selectedExhibitions.length > 1 ? "詳細" : selectedRoomLabel}</h2>
                             <button onClick={clearRoomSelection} className="shrink-0 text-2xl font-bold opacity-50 hover:opacity-100" aria-label="閉じる">×</button>
                         </div>
-                        {selectedExhibitions.length === 0 ? (
-                            <p className="text-muted-foreground">この部屋のイベント情報はありません。</p>
-                        ) : selectedExhibitions.length === 1 ? (
+                        {selectedExhibitions.length === 1 ? (
                             <>
                                 <p className="text-muted-foreground mb-6 whitespace-pre-wrap">{selectedExhibitions[0].description}</p>
                                 {selectedExhibitions[0].id !== "" && <Link href={`/event/${selectedExhibitions[0].id}`} className="w-full bg-primary text-background py-3 font-bold hover:opacity-90 transition-opacity text-center block">詳細を見る</Link>}

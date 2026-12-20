@@ -66,20 +66,7 @@ export function MapSearch({
     const dropdownRef = useRef<HTMLDivElement>(null)
 
     const extraLinks: ExtraLink[] = [
-        {
-            id: "tsurusaki",
-            label: "鶴崎像",
-            href: "/tsurusaki",
-            keywords: ["鶴崎", "つるさき"],
-            exactOnly: false
-        },
-        {
-            id: "boss",
-            label: "EX問題（謎解き）",
-            href: "/quiz/dsdfdnjazaerw",
-            keywords: ["臨時便"],
-            exactOnly: true
-        }
+
     ]
 
     const toHalfWidth = (str: string): string => {
@@ -194,7 +181,7 @@ export function MapSearch({
 
     return (
         <div className="relative w-full max-w-md">
-            <div className="relative">
+            <div className="relative border-b border-border">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <input
                     ref={inputRef}
@@ -222,7 +209,7 @@ export function MapSearch({
             </div>
 
             {isOpen && (results.length > 0 || linkResults.length > 0) && (
-                <div ref={dropdownRef} className="map-search-dropdown absolute w-full bg-card border border-accent-light mt-2 rounded-md shadow-lg z-50">
+                <div ref={dropdownRef} className="map-search-dropdown absolute w-full bg-card border border-accent-light mt-2 rounded-none shadow-lg z-50 max-h-100 overflow-y-scroll">
 
                     {results.slice(0, 10).map(result => (
                         <button

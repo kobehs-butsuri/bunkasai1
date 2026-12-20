@@ -174,7 +174,7 @@ export default function Header() {
                                     <AnimatePresence>
                                         {openSubmenu === item.href && (
                                             <motion.div
-                                                className="absolute top-full right-0 bg-background border border-accent-light shadow-lg rounded-lg overflow-hidden min-w-48"
+                                                className="absolute top-full right-0 bg-background border border-accent-light shadow-lg rounded-none overflow-hidden min-w-48"
                                                 initial={{ opacity: 0, y: -10 }}
                                                 animate={{ opacity: 1, y: 0 }}
                                                 exit={{ opacity: 0, y: -10 }}
@@ -295,7 +295,7 @@ export default function Header() {
                                             {item.subItems ? (
                                                 <button
                                                     onClick={() => toggleSubmenu(item.href)}
-                                                    className={`w-full flex items-center justify-between text-base font-medium px-4 py-3 rounded-lg transition-all duration-200 ${
+                                                    className={`w-full flex items-center justify-between text-base font-medium px-4 py-3 rounded-none transition-all duration-200 ${
                                                         pathname === item.href
                                                             ? 'text-primary bg-accent-light/70'
                                                             : 'text-foreground hover:text-primary hover:bg-accent-light/50'
@@ -311,7 +311,7 @@ export default function Header() {
                                                 <Link
                                                     href={item.href}
                                                     onClick={() => setIsMenuOpen(false)}
-                                                    className={`flex items-center justify-between text-base font-medium px-4 py-3 rounded-lg transition-all duration-200 ${
+                                                    className={`flex items-center justify-between text-base font-medium px-4 py-3 rounded-none transition-all duration-200 ${
                                                         pathname.replace(/\/$/, '') === item.href
                                                             ? 'text-primary bg-accent-light/70'
                                                             : 'text-foreground hover:text-primary hover:bg-accent-light/50'
@@ -388,7 +388,7 @@ export default function Header() {
                                                     <Link
                                                         href={subItem.href}
                                                         onClick={() => setIsMenuOpen(false)}
-                                                        className="block px-4 py-3 text-base font-medium rounded-lg hover:bg-accent-light/50 transition-colors"
+                                                        className="block px-4 py-3 text-base font-medium rounded-none hover:bg-accent-light/50 transition-colors"
                                                     >
                                                         <div className="flex flex-col gap-0.5">
                                                             <span>{subItem.label}</span>

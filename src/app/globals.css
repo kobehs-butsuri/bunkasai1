@@ -89,7 +89,6 @@
         @apply border-border outline-ring/50;
         box-shadow: none !important;
         text-shadow: none !important;
-        border-color: transparent !important;
     }
     html {
         scrollbar-gutter: stable;
@@ -282,11 +281,3 @@
     }
 }
 
-/* Keep the map search surfaces visibly outlined despite the global border reset. */
-.map-search-input {
-    border-bottom: 1px solid var(--border) !important;
-}
-.map-search-dropdown,
-.map-detail-panel {
-    border-color: var(--border) !important;
-}
