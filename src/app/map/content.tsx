@@ -29,7 +29,7 @@ export default function Content() {
     )
 }
 function MapContent() {
-    const MIN_SCALE_RATIO = 0.5
+    const MIN_SCALE_RATIO = 0.6
 
     const searchParams = useSearchParams()
     const initialRoomId = searchParams.get('id') || undefined
@@ -59,7 +59,18 @@ function MapContent() {
     const [isInitialized, setIsInitialized] = useState(false)
     const [isScreenModeChanged, setIsScreenModeChanged] = useState(false)
 
-    const [activeLayer, setActiveLayer] = useState(0)
+    const [activeLayer, setActiveLayer] = useState(6)
+    const [floorSlideOffset, setFloorSlideOffset] = useState(0)
+    const [floorSlideReady, setFloorSlideReady] = useState(false)
+    const [showTopPreview, setShowTopPreview] = useState(true)
+    const [showBottomPreview, setShowBottomPreview] = useState(true)
+    const [isZoomSnapping, setIsZoomSnapping] = useState(false)
+    const [is3DTransitioning, setIs3DTransitioning] = useState(false)
+    const zoomSnapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const overscrollSettledRef = useRef(false)
+    const overscrollSettledAtRef = useRef(0)
+    const pinchStartedAtMinimumRef = useRef(false)
+    const pinchHadEffectiveZoomRef = useRef(false)
 
     const nonePerformanceEvents = useMemo(() => {
         return [
@@ -86,6 +97,56 @@ function MapContent() {
     const updateScale = (v: number) => { scaleRef.current = v; setScale(v) }
     const updateBaseScale = (v: number) => { baseScaleRef.current = v; setBaseScale(v) }
     const updatePosition = (v: { x: number; y: number }) => { positionRef.current = v; setPosition(v) }
+    const rubberBandScale = (candidate: number, minimum: number) => candidate >= minimum
+        ? candidate
+        : minimum - minimum * 0.8 * (1 - Math.exp(-(minimum - candidate) / minimum))
+    const snapZoomToMinimum = () => {
+        const minimum = baseScaleRef.current * MIN_SCALE_RATIO
+        overscrollSettledRef.current = false
+        setIsZoomSnapping(true)
+        updateScale(minimum)
+        if (zoomSnapTimerRef.current) clearTimeout(zoomSnapTimerRef.current)
+        zoomSnapTimerRef.current = setTimeout(() => {
+            setIsZoomSnapping(false)
+            overscrollSettledRef.current = true
+            overscrollSettledAtRef.current = Date.now()
+        }, 400)
+    }
+    const enter3D = () => {
+        if (zoomSnapTimerRef.current) clearTimeout(zoomSnapTimerRef.current)
+        overscrollSettledRef.current = false
+        setIsZoomSnapping(false)
+        setIs3DTransitioning(true)
+        setActiveLayer(6)
+        setIsScreenModeChanged(true)
+        setFloorSlideReady(false)
+        setFloorSlideOffset(0)
+        setTimeout(() => setIs3DTransitioning(false), 450)
+    }
+
+    const selectFloor = (layer: number) => {
+        setPinnedRoomId(null)
+        setPinnedRoomMapPosition(null)
+        clearUrlParams()
+        if (zoomSnapTimerRef.current) clearTimeout(zoomSnapTimerRef.current)
+        overscrollSettledRef.current = false
+        setIsZoomSnapping(false)
+        if (layer >= 0 && layer <= 5) updateScale(baseScaleRef.current)
+        if (layer !== activeLayer && layer >= 0 && layer <= 5) {
+            const direction = activeLayer === 6 ? (layer >= 3 ? -1 : 1) : (layer > activeLayer ? -1 : 1)
+            setFloorSlideReady(false)
+            setFloorSlideOffset(direction * 28)
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                setFloorSlideReady(true)
+                setFloorSlideOffset(0)
+            }))
+        } else {
+            setFloorSlideReady(false)
+            setFloorSlideOffset(0)
+        }
+        setActiveLayer(layer)
+        setIsScreenModeChanged(true)
+    }
 
     const constrainPosition = (x: number, y: number) => {
         if (!containerRef.current || !mapRef.current) return { x, y }
@@ -100,25 +161,31 @@ function MapContent() {
         const mapWidth = mapOriginalWidth * currentScale
         const mapHeight = mapOriginalHeight * currentScale
 
-        const left = containerRect.width / 2
-        const top = containerRect.height / 2
-        const right = -mapWidth + containerRect.width / 2
-        const bottom = -mapHeight + containerRect.height / 2
+        // Calculate each axis independently. Always preserve enough pan range
+        // to reveal every part of the map that extends beyond the viewport.
+        // Add a small extra margin that grows smoothly with the overflow.
+        const getAxisBounds = (containerSize: number, mapSize: number) => {
+            const overflow = Math.max(0, mapSize - containerSize)
+            const center = (containerSize - mapSize) / 2
+            const minimumPanRange = overflow / 2
+            const easingDistance = containerSize * 0.2
+            const maximumExtraMargin = containerSize * 0.1
+            const extraMargin = maximumExtraMargin * (overflow / (overflow + easingDistance))
+            const panRange = minimumPanRange + extraMargin
 
-        const marginX = containerRect.width * 0.1
-        const marginYMax = containerRect.height * 2 / 3
+            return {
+                min: center - panRange,
+                max: center + panRange,
+            }
+        }
 
-        const constrainedX = Math.max(
-            right - marginX,
-            Math.min(left + marginX, x)
-        )
+        const xBounds = getAxisBounds(containerRect.width, mapWidth)
+        const yBounds = getAxisBounds(containerRect.height, mapHeight)
 
-        const constrainedY = Math.max(
-            bottom - marginYMax,
-            Math.min(top + marginYMax, y)
-        )
-
-        return { x: constrainedX, y: constrainedY }
+        return {
+            x: Math.max(xBounds.min, Math.min(xBounds.max, x)),
+            y: Math.max(yBounds.min, Math.min(yBounds.max, y)),
+        }
     }
 
     const zoomToRoomCached = useCallback(async (roomId: string) => {
@@ -141,6 +208,7 @@ function MapContent() {
 
         if (activeLayer !== targetLayer) {
             setActiveLayer(targetLayer)
+            setIsScreenModeChanged(true)
             await nextFrame()
             await nextFrame()
             await nextFrame()
@@ -276,7 +344,7 @@ function MapContent() {
             }
 
             setRoomLayerCache(cache)
-            setActiveLayer(0)
+            setActiveLayer(6)
             setIsScreenModeChanged(true)
 
             await new Promise(resolve => setTimeout(resolve, 100))
@@ -313,66 +381,23 @@ function MapContent() {
         if (containerRect.width === 0 || containerRect.height === 0) return
 
         if (!isInitialized) {
-            const targetElement = document.getElementById("honkan_G")
-
-            if (!targetElement) {
-                console.warn("Target element honkan_G not found, using full map")
-                const MARGIN_RATIO_X = 0.1
-                const MARGIN_RATIO_Y = 0.15
-                const effectiveWidth = containerRect.width * (1 - MARGIN_RATIO_X * 2)
-                const effectiveHeight = containerRect.height * (1 - MARGIN_RATIO_Y * 2)
-
-                const scaleX = effectiveWidth / mapRect.width
-                const scaleY = effectiveHeight / mapRect.height
-                const newScale = Math.max(scaleX, scaleY)
-
-                updateBaseScale(newScale)
-
-                const centerX = (containerRect.width - mapRect.width * newScale) / 2
-                const centerY = (containerRect.height - mapRect.height * newScale) / 2
-                updateScale(newScale)
-                updatePosition({ x: centerX, y: centerY })
-                setIsInitialized(true)
-                setIsScreenModeChanged(false)
-                return
-            }
-
             const MARGIN_RATIO_X = 0.1
             const MARGIN_RATIO_Y = 0.15
             const effectiveWidth = containerRect.width * (1 - MARGIN_RATIO_X * 2)
             const effectiveHeight = containerRect.height * (1 - MARGIN_RATIO_Y * 2)
 
-            const svgEl = mapRef.current?.querySelector('svg')
-            const viewBox = svgEl?.viewBox?.baseVal
-            const bbox = (targetElement as unknown as SVGGraphicsElement).getBBox?.()
-
-            let relX: number, relY: number, relW: number, relH: number
-
-            if (bbox && viewBox) {
-                const logicalToDOM = mapRect.width / viewBox.width
-                relX = bbox.x * logicalToDOM
-                relY = bbox.y * logicalToDOM
-                relW = bbox.width * logicalToDOM
-                relH = bbox.height * logicalToDOM
-            } else {
-                const targetRect = targetElement.getBoundingClientRect()
-                relX = targetRect.left - mapRect.left
-                relY = targetRect.top - mapRect.top
-                relW = targetRect.width
-                relH = targetRect.height
-            }
-
-            const scaleX = effectiveWidth / relW
-            const scaleY = effectiveHeight / relH
-            const newScale = Math.min(scaleX, scaleY)
+            const scaleX = (activeLayer === 6 ? containerRect.width : effectiveWidth) / mapRect.width
+            const scaleY = (activeLayer === 6 ? containerRect.height : effectiveHeight) / mapRect.height
+            const newScale = activeLayer === 6
+                ? (containerRect.width >= containerRect.height ? scaleY : scaleX)
+                : Math.min(scaleX, scaleY)
 
             updateBaseScale(newScale)
-
-            const centerX = containerRect.width / 2 - (relX + relW / 2) * newScale
-            const centerY = containerRect.height / 2 - (relY + relH / 2) * newScale
-
             updateScale(newScale)
-            updatePosition({ x: centerX, y: centerY })
+            updatePosition({
+                x: (containerRect.width - mapRect.width * newScale) / 2,
+                y: (containerRect.height - mapRect.height * newScale) / 2,
+            })
             setIsInitialized(true)
             setIsScreenModeChanged(false)
             return
@@ -393,40 +418,31 @@ function MapContent() {
             const mapOriginalWidth = mapRect.width / scaleRef.current
             const mapOriginalHeight = mapRect.height / scaleRef.current
 
-            const scaleX = effectiveWidth / mapOriginalWidth
-            const scaleY = effectiveHeight / mapOriginalHeight
-            const newBaseScale = Math.min(scaleX, scaleY)
+            const scaleX = (activeLayer === 6 ? containerRect.width : effectiveWidth) / mapOriginalWidth
+            const scaleY = (activeLayer === 6 ? containerRect.height : effectiveHeight) / mapOriginalHeight
+            const newBaseScale = activeLayer === 6
+                ? (containerRect.width >= containerRect.height ? scaleY : scaleX)
+                : Math.min(scaleX, scaleY)
 
-            const newScale = newBaseScale * currentZoomRatio
-
-            const oldContainerCenterX = containerRect.width / 2
-            const oldContainerCenterY = containerRect.height / 2
-
-            const oldMapCenterX = positionRef.current.x + (mapRect.width / 2)
-            const oldMapCenterY = positionRef.current.y + (mapRect.height / 2)
-
-            const relativeCenterX = oldMapCenterX - oldContainerCenterX
-            const relativeCenterY = oldMapCenterY - oldContainerCenterY
+            const newScale = activeLayer === 6 ? newBaseScale : newBaseScale * currentZoomRatio
 
             const newMapWidth = mapOriginalWidth * newScale
             const newMapHeight = mapOriginalHeight * newScale
 
-            const newMapCenterX = oldContainerCenterX + relativeCenterX
-            const newMapCenterY = oldContainerCenterY + relativeCenterY
+            const newX = (containerRect.width - newMapWidth) / 2
+            const newY = (containerRect.height - newMapHeight) / 2
 
-            const newX = newMapCenterX - newMapWidth / 2
-            const newY = newMapCenterY - newMapHeight / 2
+            const left = containerRect.width / 2
+            const top = containerRect.height / 2
+            const bottom = containerRect.height / 2 - newMapHeight
+            const right = containerRect.width / 2 - newMapWidth
 
-            const MARGIN_X = containerRect.width * MARGIN_RATIO_X
-            const MARGIN_Y = containerRect.height * MARGIN_RATIO_Y
-
-            const left = MARGIN_X
-            const top = MARGIN_Y
-            const bottom = -newMapHeight + containerRect.height - MARGIN_Y
-            const right = -newMapWidth + containerRect.width - MARGIN_X
-
-            const constrainedX = Math.max(right, Math.min(left, newX))
-            const constrainedY = Math.max(bottom, Math.min(top, newY))
+            const constrainedX = activeLayer === 6 ? (containerRect.width - newMapWidth) / 2 : (newMapWidth > containerRect.width
+                ? Math.max(right, Math.min(left, newX))
+                : (containerRect.width - newMapWidth) / 2)
+            const constrainedY = activeLayer === 6 ? (containerRect.height - newMapHeight) / 2 : (newMapHeight > containerRect.height
+                ? Math.max(bottom, Math.min(top, newY))
+                : (containerRect.height - newMapHeight) / 2)
 
             updateBaseScale(newBaseScale)
             updateScale(newScale)
@@ -455,6 +471,22 @@ function MapContent() {
 			}
         }
     }, [isInitialized, isScreenModeChanged])
+
+    useEffect(() => {
+        if (activeLayer < 0 || activeLayer > 5 || !containerRef.current || !mapRef.current) {
+            setShowTopPreview(true)
+            setShowBottomPreview(true)
+            return
+        }
+
+        const containerRect = containerRef.current.getBoundingClientRect()
+        const mapRect = mapRef.current.getBoundingClientRect()
+        const edgeThreshold = 64
+        const isZoomedIn = scale / Math.max(baseScale, 0.001) >= 2.4
+
+        setShowTopPreview(!isZoomedIn && mapRect.top - containerRect.top > edgeThreshold)
+        setShowBottomPreview(!isZoomedIn && containerRect.bottom - mapRect.bottom > edgeThreshold)
+    }, [activeLayer, position, scale, baseScale])
 
     useEffect(() => {
         const handleGlobalMouseUp = () => {
@@ -497,31 +529,36 @@ function MapContent() {
 
         const handleWheel = (e: WheelEvent) => {
             e.preventDefault()
-
+            if (activeLayer === 6) return
+            const now = Date.now()
+            const isFloor = activeLayer >= 0 && activeLayer <= 5
+            const bs = baseScaleRef.current
+            const minScale = bs * MIN_SCALE_RATIO
+            if (isFloor && e.deltaY > 0 && overscrollSettledRef.current && now - overscrollSettledAtRef.current >= 1000) {
+                enter3D()
+                return
+            }
+            overscrollSettledRef.current = false
+            setIsZoomSnapping(false)
+            if (zoomSnapTimerRef.current) clearTimeout(zoomSnapTimerRef.current)
             const rect = container.getBoundingClientRect()
             const mouseX = e.clientX - rect.left
             const mouseY = e.clientY - rect.top
-
             const pos = positionRef.current
             const sc = scaleRef.current
-            const bs = baseScaleRef.current
-
             const beforeX = (mouseX - pos.x) / sc
             const beforeY = (mouseY - pos.y) / sc
-
-            const minScale = bs * MIN_SCALE_RATIO
             const maxScale = bs * 4
-
             const delta = e.deltaY > 0 ? 0.9 : 1.1
-            const newScale = Math.max(minScale, Math.min(maxScale, sc * delta))
-
-            const newX = mouseX - beforeX * newScale
-            const newY = mouseY - beforeY * newScale
-
-            const constrained = constrainPosition(newX, newY)
-
+            const rawScale = Math.min(maxScale, sc * delta)
+            const newScale = isFloor ? rubberBandScale(rawScale, minScale) : Math.max(minScale, rawScale)
+            updatePosition(constrainPosition(mouseX - beforeX * newScale, mouseY - beforeY * newScale))
             updateScale(newScale)
-            updatePosition(constrained)
+            if (isFloor && rawScale < minScale) {
+                zoomSnapTimerRef.current = setTimeout(() => snapZoomToMinimum(), 300)
+            } else {
+                overscrollSettledRef.current = false
+            }
         }
 
         container.addEventListener('wheel', handleWheel, { passive: false })
@@ -529,7 +566,7 @@ function MapContent() {
         return () => {
             container.removeEventListener('wheel', handleWheel)
         }
-    }, [])
+    }, [activeLayer])
 
     const handleMouseDown = (e: React.MouseEvent) => {
         e.preventDefault()
@@ -621,7 +658,6 @@ function MapContent() {
                 setIsDragging(false)
                 setHasMoved(false)
                 setPossibleToDrag(true)
-
                 if (e.touches.length === 1) return
 
                 const touch1 = e.touches[0]
@@ -641,11 +677,18 @@ function MapContent() {
 
                 initialPinchScale.current = scaleRef.current
                 initialPinchPosition.current = { x: pos.x, y: pos.y }
+                const pinchMinimum = baseScaleRef.current * MIN_SCALE_RATIO
+                pinchStartedAtMinimumRef.current =
+                    activeLayer >= 0 && activeLayer <= 5 &&
+                    overscrollSettledRef.current &&
+                    scaleRef.current <= pinchMinimum * 1.001
+                pinchHadEffectiveZoomRef.current = false
             }
         }
 
         const handleTouchMove = (e: TouchEvent) => {
             if (e.touches.length === 2 && lastTouchDistance.current !== null && lastTouchCenter.current && initialPinchScale.current !== null && initialPinchPosition.current !== null) {
+                if (activeLayer === 6) { e.preventDefault(); return }
                 const touch1 = e.touches[0]
                 const touch2 = e.touches[1]
                 const distance = Math.hypot(
@@ -670,7 +713,24 @@ function MapContent() {
                 const maxScale = baseScaleRef.current * 4
 
                 const scaleRatio = distance / lastTouchDistance.current
-                const newScale = Math.max(minScale, Math.min(maxScale, initialPinchScale.current * scaleRatio))
+                const rawScale = Math.min(maxScale, initialPinchScale.current * scaleRatio)
+                if (rawScale > minScale * 1.001) {
+                    pinchHadEffectiveZoomRef.current = true
+                    overscrollSettledRef.current = false
+                }
+                if (
+                    activeLayer >= 0 && activeLayer <= 5 &&
+                    pinchStartedAtMinimumRef.current &&
+                    !pinchHadEffectiveZoomRef.current &&
+                    rawScale < minScale * 0.999
+                ) {
+                    enter3D()
+                    e.preventDefault()
+                    return
+                }
+                const newScale = activeLayer >= 0 && activeLayer <= 5
+                    ? rubberBandScale(rawScale, minScale)
+                    : Math.max(minScale, rawScale)
 
                 const centerDeltaX = avgCenterX - lastTouchCenter.current.x
                 const centerDeltaY = avgCenterY - lastTouchCenter.current.y
@@ -684,8 +744,8 @@ function MapContent() {
                 const constrained = constrainPosition(newX, newY)
 
                 setIsDragging(true)
-                updateScale(newScale)
                 updatePosition(constrained)
+                updateScale(newScale)
                 e.preventDefault();
             } else if (e.touches.length === 1 && (dragStart.x !== 0 || dragStart.y !== 0 || isDragging)) {
                 const moveDistance = Math.hypot(
@@ -711,6 +771,8 @@ function MapContent() {
                 lastTouchCenter.current = null
                 initialPinchScale.current = null
                 initialPinchPosition.current = null
+                pinchStartedAtMinimumRef.current = false
+                pinchHadEffectiveZoomRef.current = false
                 centerHistory = []
 
                 if (e.touches.length === 1) {
@@ -732,6 +794,9 @@ function MapContent() {
             }
 
             if (e.touches.length === 0) {
+                if (activeLayer >= 0 && activeLayer <= 5 && scaleRef.current < baseScaleRef.current * MIN_SCALE_RATIO) {
+                    snapZoomToMinimum()
+                }
                 if (!hasMoved && possibleToDrag) {
                     const touch = e.changedTouches[0]
                     let current: Element | null = document.elementFromPoint(touch.clientX, touch.clientY)
@@ -761,15 +826,15 @@ function MapContent() {
             container.removeEventListener('touchmove', handleTouchMove)
             container.removeEventListener('touchend', handleTouchEnd)
         }
-    }, [isDragging, dragStart, touchStartPos, hasMoved, possibleToDrag, getExhibitionByRoomId, handleRoomClick, handleRoomTouch])
+    }, [isDragging, dragStart, touchStartPos, hasMoved, possibleToDrag, getExhibitionByRoomId, handleRoomClick, handleRoomTouch, activeLayer])
 
     const selectedExhibitions = selectedRoomId ? getExhibitionsByRoomId(selectedRoomId) : []
     const hoveredExhibitions  = hoveredRoomId  ? getExhibitionsByRoomId(hoveredRoomId)  : []
 
     return (
         <div className="w-full max-w-7xl mx-auto h-[calc(100dvh-100px)] md:h-[calc(100dvh-84px)] flex flex-col">
-            <div className="w-full px-4 py-3 bg-card border-b h-16 border-accent-light shrink-0">
-                <MapSearch
+            <div className="w-full px-4 py-3 bg-card border-b h-16 border-accent-light shrink-0 flex items-center gap-3">
+                <div className="flex-1 min-w-0"><MapSearch
                     onSelectRoom={handleSearchSelect}
                     onRemoveSelect={() => {
                         setPinnedRoomId(null)
@@ -779,7 +844,19 @@ function MapContent() {
                     roomLabels={roomLabels}
                     pinnedRoomId={pinnedRoomId}
                     exhibitions={nonePerformanceEvents}
-                />
+                /></div>
+                <div className="shrink-0">
+                    <ActionMenuButton index={activeLayer} items={[
+                        { label: "本館地階", icon: <><code>0F</code></>, onClick: () => selectFloor(0) },
+                        { label: "本館1階", icon: <><code>1F</code></>, onClick: () => selectFloor(1) },
+                        { label: "本館2階(別館1階)", icon: <><code>2F</code></>, onClick: () => selectFloor(2) },
+                        { label: "本館3階(別館2階)", icon: <><code>3F</code></>, onClick: () => selectFloor(3) },
+                        { label: "本館4階(別館3階)", icon: <><code>4F</code></>, onClick: () => selectFloor(4) },
+                        { label: "別館4階", icon: <><code>別館4F</code></>, onClick: () => selectFloor(5) },
+                        { label: "立体図", icon: <>3D</>, onClick: () => selectFloor(6) },
+                        { label: "広域図", icon: <>WIDE</>, onClick: () => selectFloor(7) },
+                    ]} buttonLabel={"Layers"}/>
+                </div>
             </div>
 
             <div
@@ -815,11 +892,36 @@ function MapContent() {
                         userSelect: 'none',
                         transform: `translate(${position.x}px, ${position.y}px) scale(${scale})`,
                         transformOrigin: '0 0',
-                        transition: (isDragging ? "None" : ""),
+                        transition: isDragging ? "none" : (isZoomSnapping || is3DTransitioning ? "transform 400ms ease-out" : "none"),
                         opacity: isLoadingCache ? 0.3 : 1,
                     }}
+                    onClick={(e) => {
+                        if (activeLayer !== 6) return
+                        let group: Element | null = e.target as Element
+                        while (group && group !== e.currentTarget) {
+                            const match = group.id.match(/^_([0-4])$/)
+                            if (group.tagName.toLowerCase() === "g" && match) {
+                                selectFloor(Number(match[1]))
+                                return
+                            }
+                            group = group.parentElement
+                        }
+                    }}
                 >
-                    <MapSVG layer={activeLayer} />
+                    <div
+                        className="relative w-fit h-fit"
+                        style={{ transform: `translateY(${floorSlideOffset}px)`, transition: floorSlideReady ? "transform 260ms ease-out" : "none" }}
+                    >
+                        {activeLayer === 6 ? (
+                            <div className="relative w-fit h-fit">
+                                <MapSVG layer={6} />
+                            </div>
+                        ) : (
+                            <div style={{ transform: activeLayer >= 0 && activeLayer <= 5 ? "skewX(-10deg)" : "none", transformOrigin: "center center" }}>
+                                <MapSVG layer={activeLayer} />
+                            </div>
+                        )}
+                    </div>
 
                     {pinnedRoomId && pinnedRoomMapPosition && (
                         <div
@@ -842,50 +944,43 @@ function MapContent() {
                     )}
                 </div>
 
-                <div className={`absolute ${isMobile ? "bottom-24" : "bottom-0"} right-4 z-10`}>
-                    <ActionMenuButton index={activeLayer} items={[
-                        {
-                            label: "本館地階",
-                            icon: <><code>G</code></>,
-                            onClick: () => { setPinnedRoomId(null); setPinnedRoomMapPosition(null); clearUrlParams(); setActiveLayer(0) },
-                        },
-                        {
-                            label: "本館1階",
-                            icon: <><code>1</code></>,
-                            onClick: () => { setPinnedRoomId(null); setPinnedRoomMapPosition(null); clearUrlParams(); setActiveLayer(1) },
-                        },
-                        {
-                            label: "本館2階(別館1階)",
-                            icon: <><code>2</code></>,
-                            onClick: () => { setPinnedRoomId(null); setPinnedRoomMapPosition(null); clearUrlParams(); setActiveLayer(2) },
-                        },
-                        {
-                            label: "本館3階(別館2階)",
-                            icon: <><code>3</code></>,
-                            onClick: () => { setPinnedRoomId(null); setPinnedRoomMapPosition(null); clearUrlParams(); setActiveLayer(3) },
-                        },
-                        {
-                            label: "本館4階(別館3階)",
-                            icon: <><code>4</code></>,
-                            onClick: () => { setPinnedRoomId(null); setPinnedRoomMapPosition(null); clearUrlParams(); setActiveLayer(4) },
-                        },
-                        {
-                            label: "別館4階",
-                            icon: <><code>5</code></>,
-                            onClick: () => { setPinnedRoomId(null); setPinnedRoomMapPosition(null); clearUrlParams(); setActiveLayer(5) },
-                        },
-                        {
-                            label: "立体図",
-                            icon: <>3D</>,
-                            onClick: () => { setPinnedRoomId(null); setPinnedRoomMapPosition(null); clearUrlParams(); setActiveLayer(6) },
-                        },
-                        {
-                            label: "広域図",
-                            icon: <>WIDE</>,
-                            onClick: () => { setPinnedRoomId(null); setPinnedRoomMapPosition(null); clearUrlParams(); setActiveLayer(7) },
-                        },
-                    ]} buttonLabel={"Layers"}/>
-                </div>
+                {activeLayer >= 0 && activeLayer <= 5 && (
+                    <div className="absolute inset-0 z-20 overflow-hidden pointer-events-none">
+                        {activeLayer < 5 && (
+                            <div
+                                className="absolute inset-x-0 top-0 h-16 overflow-hidden flex justify-center"
+                                style={{ transform: showTopPreview ? "translateY(0)" : "translateY(-100%)", transition: "transform 180ms ease-out" }}
+                            >
+                                <div className="w-56 h-28" style={{ transform: "translateY(-40px) skewX(-10deg)", transformOrigin: "center", filter: "grayscale(1) brightness(1.6) contrast(0.4)" }}>
+                                    <MapSVG layer={activeLayer + 1} />
+                                </div>
+                            </div>
+                        )}
+                        {activeLayer > 0 && (
+                            <div
+                                className="absolute inset-x-0 bottom-0 h-16 overflow-hidden flex justify-center"
+                                style={{ transform: showBottomPreview ? "translateY(0)" : "translateY(100%)", transition: "transform 180ms ease-out" }}
+                            >
+                                <div className="w-56 h-28" style={{ transform: "translateY(40px) skewX(-10deg)", transformOrigin: "center", filter: "grayscale(1) brightness(1.6) contrast(0.4)" }}>
+                                    <MapSVG layer={activeLayer - 1} />
+                                </div>
+                            </div>
+                        )}
+                        {activeLayer < 5 && (
+                            <button type="button" onClick={() => selectFloor(activeLayer + 1)}
+                                className="pointer-events-auto absolute inset-x-0 top-0 h-16 bg-transparent text-xs font-bold text-foreground"
+                                style={{ transform: showTopPreview ? "translateY(0)" : "translateY(-100%)", transition: "transform 180ms ease-out" }}
+                                aria-label="上の階へ">{activeLayer + 1}F</button>
+                        )}
+                        {activeLayer > 0 && (
+                            <button type="button" onClick={() => selectFloor(activeLayer - 1)}
+                                className="pointer-events-auto absolute inset-x-0 bottom-0 h-16 bg-transparent text-xs font-bold text-foreground"
+                                style={{ transform: showBottomPreview ? "translateY(0)" : "translateY(100%)", transition: "transform 180ms ease-out" }}
+                                aria-label="下の階へ">{activeLayer - 1}F</button>
+                        )}
+                    </div>
+                )}
+
             </div>
 
             {!isMobile && hoveredRoomId && hoveredExhibitions.length > 0 && (
