@@ -161,19 +161,21 @@ function MapContent() {
         const mapWidth = mapOriginalWidth * currentScale
         const mapHeight = mapOriginalHeight * currentScale
 
-        // Calculate each axis independently. The available pan range eases
-        // toward zero as that map dimension approaches the viewport dimension.
+        // Calculate each axis independently. Always preserve enough pan range
+        // to reveal every part of the map that extends beyond the viewport.
+        // Add a small extra margin that grows smoothly with the overflow.
         const getAxisBounds = (containerSize: number, mapSize: number) => {
             const overflow = Math.max(0, mapSize - containerSize)
             const center = (containerSize - mapSize) / 2
+            const minimumPanRange = overflow / 2
             const easingDistance = containerSize * 0.2
-            const easedPanRange = overflow === 0
-                ? 0
-                : (overflow / 2) * (overflow / (overflow + easingDistance))
+            const maximumExtraMargin = containerSize * 0.1
+            const extraMargin = maximumExtraMargin * (overflow / (overflow + easingDistance))
+            const panRange = minimumPanRange + extraMargin
 
             return {
-                min: center - easedPanRange,
-                max: center + easedPanRange,
+                min: center - panRange,
+                max: center + panRange,
             }
         }
 
