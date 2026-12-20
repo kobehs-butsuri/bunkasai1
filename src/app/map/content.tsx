@@ -137,7 +137,7 @@ function MapContent() {
     }
 
     const selectFloor = (layer: number) => {
-        zoomRequestRef.current++
+        cancelPinAnimation()
         setSearchResetKey(key => key + 1)
         setPinnedRoomId(null)
         setPinnedRoomMapPosition(null)
@@ -215,7 +215,7 @@ function MapContent() {
         const requestId = ++zoomRequestRef.current
         if (pinAnimationTimerRef.current) clearTimeout(pinAnimationTimerRef.current)
         pinAnimationActiveRef.current = true
-        if (!mapRef.current || !containerRef.current) return
+        if (!mapRef.current || !containerRef.current) { pinAnimationActiveRef.current = false; return }
 
         const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
 
@@ -229,6 +229,7 @@ function MapContent() {
 
         const targetLayer = roomLayerCache.get(roomId)
         if (targetLayer === undefined) {
+            pinAnimationActiveRef.current = false
             console.error(`Room ${roomId} not found in cache`)
             return
         }
@@ -271,6 +272,7 @@ function MapContent() {
         if (requestId !== zoomRequestRef.current) return
 
         if (!roomElement) {
+            pinAnimationActiveRef.current = false
             console.error(`Room element ${roomId} not found in DOM after waiting`)
             return
         }
