@@ -580,7 +580,9 @@ function MapContent() {
                     ...label,
                     distance: Math.hypot(constrained.x + label.x * newScale - mouseX, constrained.y + label.y * newScale - mouseY),
                 })).sort((a, b) => a.distance - b.distance)[0]
-                if (nearest) selectFloor(nearest.layer)
+                if (nearest && nearest.distance < Math.min(rect.width, rect.height) * 0.35) {
+                    selectFloor(nearest.layer)
+                }
             }
         }
 
@@ -760,7 +762,9 @@ function MapContent() {
                         ...label,
                         distance: Math.hypot(positionRef.current.x + label.x * newScale - avgCenterX, positionRef.current.y + label.y * newScale - avgCenterY),
                     })).sort((a, b) => a.distance - b.distance)[0]
-                    if (nearest) selectFloor(nearest.layer)
+                    if (nearest && nearest.distance < Math.min(container.clientWidth, container.clientHeight) * 0.35) {
+                        selectFloor(nearest.layer)
+                    }
                 }
                 e.preventDefault();
             } else if (e.touches.length === 1 && (dragStart.x !== 0 || dragStart.y !== 0 || isDragging)) {
