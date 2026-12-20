@@ -8,7 +8,7 @@ import useMobile from "@/hooks/use-mobile"
 import {ActionMenuButton} from "@/components/action-menu";
 import { MapSearch } from "@/components/map-search"
 import roomLabelsData from "@/data/map.json"
-import { MapPin } from "lucide-react"
+import { MapPin, ChevronUp, ChevronDown } from "lucide-react"
 import {useSearchParams} from "next/dist/client/components/navigation";
 import {Garden, Volunteer} from "@/data/types";
 
@@ -63,12 +63,12 @@ function MapContent() {
     const [activeLayer, setActiveLayer] = useState(5)
     const [floorSlideOffset, setFloorSlideOffset] = useState(0)
     const [floorSlideReady, setFloorSlideReady] = useState(false)
-    const [showTopPreviewByViewport, setShowTopPreview] = useState(true)
-    const [showBottomPreviewByViewport, setShowBottomPreview] = useState(true)
-    // A detail panel temporarily hides previews without changing their
-    // viewport/zoom eligibility, so closing it restores the correct state.
-    const showTopPreview = showTopPreviewByViewport && !(showPopup && selectedRoomId)
-    const showBottomPreview = showBottomPreviewByViewport && !(showPopup && selectedRoomId)
+    const [showTopNavigationByViewport, setShowTopNavigation] = useState(true)
+    const [showBottomNavigationByViewport, setShowBottomNavigation] = useState(true)
+    // A detail panel temporarily hides floor navigation without changing
+    // its viewport/zoom eligibility, so closing it restores the correct state.
+    const showTopNavigation = showTopNavigationByViewport && !(showPopup && selectedRoomId)
+    const showBottomNavigation = showBottomNavigationByViewport && !(showPopup && selectedRoomId)
     const [isZoomSnapping, setIsZoomSnapping] = useState(false)
     const [is3DTransitioning, setIs3DTransitioning] = useState(false)
     const zoomSnapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -577,8 +577,8 @@ function MapContent() {
 
     useEffect(() => {
         if (activeLayer < 0 || activeLayer > 4 || !containerRef.current || !mapRef.current) {
-            setShowTopPreview(true)
-            setShowBottomPreview(true)
+            setShowTopNavigation(true)
+            setShowBottomNavigation(true)
             return
         }
 
@@ -587,8 +587,8 @@ function MapContent() {
         const edgeThreshold = 64
         const isZoomedIn = scale / Math.max(baseScale, 0.001) >= 2.4
 
-        setShowTopPreview(!isZoomedIn && mapRect.top - containerRect.top > edgeThreshold)
-        setShowBottomPreview(!isZoomedIn && containerRect.bottom - mapRect.bottom > edgeThreshold)
+        setShowTopNavigation(!isZoomedIn && mapRect.top - containerRect.top > edgeThreshold)
+        setShowBottomNavigation(!isZoomedIn && containerRect.bottom - mapRect.bottom > edgeThreshold)
     }, [activeLayer, position, scale, baseScale])
 
     useEffect(() => {
@@ -933,36 +933,24 @@ function MapContent() {
                 {activeLayer >= 0 && activeLayer <= 4 && (
                     <div className="absolute inset-0 z-20 overflow-hidden pointer-events-none">
                         {activeLayer < 4 && (
-                            <div
-                                className="absolute inset-x-0 top-0 h-16 overflow-hidden flex justify-center"
-                                style={{ transform: showTopPreview ? "translateY(0)" : "translateY(-100%)", transition: "transform 180ms ease-out" }}
-                            >
-                                <div className="w-56 h-28" style={{ transform: "translateY(-40px) skewX(-10deg)", transformOrigin: "center", filter: "grayscale(1) brightness(1.6) contrast(0.4)" }}>
-                                    <MapSVG layer={activeLayer + 1} />
-                                </div>
-                            </div>
-                        )}
-                        {activeLayer > 0 && (
-                            <div
-                                className="absolute inset-x-0 bottom-0 h-16 overflow-hidden flex justify-center"
-                                style={{ transform: showBottomPreview ? "translateY(0)" : "translateY(100%)", transition: "transform 180ms ease-out" }}
-                            >
-                                <div className="w-56 h-28" style={{ transform: "translateY(40px) skewX(-10deg)", transformOrigin: "center", filter: "grayscale(1) brightness(1.6) contrast(0.4)" }}>
-                                    <MapSVG layer={activeLayer - 1} />
-                                </div>
-                            </div>
-                        )}
-                        {activeLayer < 4 && (
                             <button type="button" onClick={() => selectFloor(activeLayer + 1)}
-                                className="pointer-events-auto absolute inset-x-0 top-0 h-16 bg-transparent text-xs font-bold text-foreground"
-                                style={{ transform: showTopPreview ? "translateY(0)" : "translateY(-100%)", transition: "transform 180ms ease-out" }}
-                                aria-label="上の階へ">{activeLayer + 1}F</button>
+                                className="pointer-events-auto absolute left-1/2 top-3 -translate-x-1/2 inline-flex items-center gap-2 rounded-full border border-accent-light bg-card/90 px-4 py-2 text-xs font-bold text-foreground shadow-md backdrop-blur-sm whitespace-nowrap"
+                                style={{ transform: showTopNavigation ? "translate(-50%, 0)" : "translate(-50%, -150%)", transition: "transform 180ms ease-out" }}
+                                aria-label={`上の階（${activeLayer + 1}F）へ`}>
+                                <ChevronUp className="h-4 w-4" />
+                                <span>上の階へ</span>
+                                <span className="opacity-60">{activeLayer + 1}F</span>
+                            </button>
                         )}
                         {activeLayer > 0 && (
                             <button type="button" onClick={() => selectFloor(activeLayer - 1)}
-                                className="pointer-events-auto absolute inset-x-0 bottom-0 h-16 bg-transparent text-xs font-bold text-foreground"
-                                style={{ transform: showBottomPreview ? "translateY(0)" : "translateY(100%)", transition: "transform 180ms ease-out" }}
-                                aria-label="下の階へ">{activeLayer - 1}F</button>
+                                className="pointer-events-auto absolute left-1/2 bottom-3 -translate-x-1/2 inline-flex items-center gap-2 rounded-full border border-accent-light bg-card/90 px-4 py-2 text-xs font-bold text-foreground shadow-md backdrop-blur-sm whitespace-nowrap"
+                                style={{ transform: showBottomNavigation ? "translate(-50%, 0)" : "translate(-50%, 150%)", transition: "transform 180ms ease-out" }}
+                                aria-label={`下の階（${activeLayer - 1}F）へ`}>
+                                <ChevronDown className="h-4 w-4" />
+                                <span>下の階へ</span>
+                                <span className="opacity-60">{activeLayer - 1}F</span>
+                            </button>
                         )}
                     </div>
                 )}
