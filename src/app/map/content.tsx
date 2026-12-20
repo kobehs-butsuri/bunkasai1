@@ -72,6 +72,7 @@ function MapContent() {
     const overscrollSettledAtRef = useRef(0)
     const pinchStartedAtMinimumRef = useRef(false)
     const pinchHadEffectiveZoomRef = useRef(false)
+    const lastTouchAtRef = useRef(0)
     const touchGestureRef = useRef({ mode: "idle" as "idle" | "pan" | "pinch", startX: 0, startY: 0, originX: 0, originY: 0, moved: false, initialScale: 1, initialX: 0, initialY: 0, initialDistance: 0, initialCenterX: 0, initialCenterY: 0 })
 
     const nonePerformanceEvents = useMemo(() => {
@@ -599,6 +600,7 @@ function MapContent() {
     }, [activeLayer])
 
     const handleMouseDown = (e: React.MouseEvent) => {
+        if (Date.now() - lastTouchAtRef.current < 800) return
         e.preventDefault()
         const pos = positionRef.current
         setDragStart({
@@ -649,6 +651,7 @@ function MapContent() {
     }
 
     const handleMouseUp = (e: React.MouseEvent) => {
+        if (Date.now() - lastTouchAtRef.current < 800) return
         if (!hasMoved) {
             let element: Element | null = document.elementFromPoint(e.clientX, e.clientY)
             while (element && element !== containerRef.current) {
@@ -675,6 +678,7 @@ function MapContent() {
             return { x: touch.clientX - rect.left, y: touch.clientY - rect.top }
         }
         const handleTouchStart = (e: TouchEvent) => {
+            lastTouchAtRef.current = Date.now()
             const g = touchGestureRef.current
             if (e.touches.length === 1) {
                 const t = e.touches[0]
@@ -720,7 +724,7 @@ function MapContent() {
             if(activeLayer>=0&&activeLayer<=4&&scaleRef.current<baseScaleRef.current*MIN_SCALE_RATIO)snapZoomToMinimum()
             if(!g.moved&&e.changedTouches.length){
                 const t=e.changedTouches[0];let el:Element|null=document.elementFromPoint(t.clientX,t.clientY)
-                while(el&&el!==container){if(el.id&&getExhibitionByRoomId(el.id).length){const id=el.id;setSelectedRoomId(id);setShowPopup(true);setPinnedRoomId(id);zoomToRoomCached(id,true);break}el=el.parentElement}
+                while(el&&el!==container){if(el.id&&getExhibitionByRoomId(el.id)){const id=el.id;setSelectedRoomId(id);setShowPopup(true);setPinnedRoomId(id);zoomToRoomCached(id,true);break}el=el.parentElement}
             }
             g.mode="idle";g.moved=false;setIsDragging(false)
             pinchStartedAtMinimumRef.current=false;pinchHadEffectiveZoomRef.current=false
