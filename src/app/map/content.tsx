@@ -832,7 +832,7 @@ function MapContent() {
             if(activeLayer>=0&&activeLayer<=4&&scaleRef.current<baseScaleRef.current*MIN_SCALE_RATIO)snapZoomToMinimum()
             if(!g.moved&&e.changedTouches.length){
                 const t=e.changedTouches[0];let el:Element|null=document.elementFromPoint(t.clientX,t.clientY)
-                while(el&&el!==container){if(el.id&&getExhibitionByRoomId(el.id)){const id=el.id;setSelectedRoomId(id);setShowPopup(true);setPinnedRoomId(id);zoomToRoomCached(id,true);break}el=el.parentElement}
+                while(el&&el!==container){if(el.id&&isKnownRoom(el.id)){handleRoomClick(el.id);break}el=el.parentElement}
             }
             g.mode="idle";g.moved=false;setIsDragging(false);gestureActiveRef.current=false
             pinchStartedAtMinimumRef.current=false;pinchHadEffectiveZoomRef.current=false
