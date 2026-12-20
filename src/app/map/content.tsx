@@ -837,13 +837,13 @@ function MapContent() {
                                 {[0, 1, 2, 3, 4].map((layer) => (
                                     <button key={layer} type="button" onClick={() => selectFloor(layer)}
                                         className="absolute z-30 -translate-x-1/2 rounded-md border border-foreground/30 bg-background/95 px-3 py-1.5 text-base font-bold text-foreground shadow-lg whitespace-nowrap"
-                                        style={{ left: "50%", top: "50%", transform: `translate(-50%, calc(-50% + ${layer >= 4 ? -96 : 96 - layer * 48}px)) scale(${1 / scale})` }}>
+                                        style={{ left: "50%", top: `calc(50% + ${layer >= 4 ? -96 : 96 - layer * 48}px)`, transform: `translate(-50%, -50%) scale(${1 / scale})` }}>
                                         {layer}F
                                     </button>
                                 ))}
                                 <button type="button" onClick={() => selectFloor(5)}
                                     className="absolute z-30 rounded-md border border-foreground/30 bg-background/95 px-3 py-1.5 text-base font-bold text-foreground shadow-lg whitespace-nowrap"
-                                    style={{ left: "68%", top: "50%", transform: `translate(-50%, calc(-50% - 96px)) scale(${1 / scale})` }}>
+                                    style={{ left: "68%", top: "calc(50% - 96px)", transform: `translate(-50%, -50%) scale(${1 / scale})` }}>
                                     別館4F
                                 </button>
                             </div>
